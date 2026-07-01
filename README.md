@@ -2736,6 +2736,7 @@ See also [Natural Language Processing](#natural-language-processing) and [Text A
 - [tokenizer](https://github.com/bzick/tokenizer) - Parse any string, slice or infinite buffer to any tokens.
 - [vdf](https://github.com/andygrunwald/vdf) - A Lexer and Parser for Valves Data Format (known as vdf) written in Go.
 - [when](https://github.com/olebedev/when) - Natural EN and RU language date/time parser with pluggable rules.
+- [xberg](https://github.com/xberg-io/xberg/tree/main/packages/go) - Document intelligence library that extracts text, tables, and metadata from PDFs, Office documents, and 97+ formats with optional OCR. Requires cgo and a platform-specific prebuilt Xberg FFI library, or a local Rust build.
 - [xj2go](https://github.com/stackerzzq/xj2go) - Convert xml or json to go struct.
 
 ### Regular Expressions
