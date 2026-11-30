@@ -6,8 +6,9 @@
 // from the GitHub API. Any doubt (unexpected diff, API error, missing data)
 // means the pull request is skipped and left for a human. A merge refused
 // with 403 (the workflow token cannot merge it) is also reported as a skip
-// that needs a manual merge and does not fail the run; any other merge
-// error does.
+// that needs a manual merge and does not fail the run; it is shown as a
+// ::warning annotation and in the job summary so it does not go unnoticed.
+// Any other merge error fails the run.
 //
 // Environment:
 //
@@ -312,6 +313,7 @@ func main() {
 
 	perms := map[string]bool{}
 	merged, failed := 0, false
+	var manual []manualMerge
 	for _, n := range nums {
 		head, err := c.evaluate(n, time.Now().UTC(), perms, replay)
 		if err != nil {
@@ -327,6 +329,7 @@ func main() {
 		if err := c.do("PUT", fmt.Sprintf("/repos/%s/pulls/%d/merge", c.repo, n), map[string]string{"sha": head, "merge_method": "squash"}, nil); err != nil {
 			if mergeSkippable(err) {
 				fmt.Printf("#%d: skipped, needs a manual merge (the workflow token cannot merge this PR: %v)\n", n, err)
+				manual = append(manual, manualMerge{n, err.Error()})
 				continue
 			}
 			fmt.Printf("#%d: merge failed, %v\n", n, err)
@@ -342,7 +345,27 @@ func main() {
 			f.Close()
 		}
 	}
+	ann, sum := manualMergeReport(manual)
+	fmt.Print(ann)
+	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" && sum != "" {
+		if err := appendFile(path, sum); err != nil {
+			fmt.Fprintf(os.Stderr, "summary: %v\n", err)
+		}
+	}
 	if failed {
 		os.Exit(1)
 	}
+}
+
+// appendFile appends text to the file at path, creating it if needed.
+func appendFile(path, text string) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(text); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
