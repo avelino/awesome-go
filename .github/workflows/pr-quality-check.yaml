@@ -102,10 +102,23 @@ jobs:
 
       - name: Sync labels
         if: needs.quality.outputs.labels != ''
-        uses: actions-ecosystem/action-add-labels@18f1af5e3544586314bbe15c0273249c770b2daf # v1
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          labels: ${{ needs.quality.outputs.labels }}
+        # Replace the unmaintained Node 12 label action with the preinstalled gh CLI.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          LABELS: ${{ needs.quality.outputs.labels }}
+        run: |
+          args=()
+          while IFS= read -r label; do
+            label="$(printf '%s' "$label" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+            [ -n "$label" ] && args+=(--add-label "$label")
+          done < <(printf '%s\n' "$LABELS" | tr ',' '\n')
+          if [ "${#args[@]}" -eq 0 ]; then
+            echo "No labels to add."
+            exit 0
+          fi
+          gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" "${args[@]}"
 
       - name: Fail if critical checks failed
         if: needs.quality.outputs.fail == 'true' || needs.quality.outputs.diff_fail == 'true'
