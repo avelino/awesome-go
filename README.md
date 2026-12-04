@@ -1412,6 +1412,7 @@ _Awesome game development libraries._
 - [gogpu/wgpu](https://github.com/gogpu/wgpu) - Pure Go WebGPU implementation with Vulkan, DX12, and Metal backends, zero CGO (part of [GoGPU](https://github.com/gogpu) ecosystem).
 - [GOKe](https://github.com/kjkrol/goke) - Data-Oriented (DOD), archetype-based ECS engine utilizing an L1 cache-aligned chunked SoA layout for predictable, stepless memory growth and zero-allocation execution paths.
 - [goworld](https://github.com/xiaonanln/goworld) - Scalable game server engine, featuring space-entity framework and hot-swapping.
+- [gravitton/grid](https://github.com/gravitton/grid) - Generic 2D grids: rectangular, isometric and hexagonal, with sight and pathfinding.
 - [grid](https://github.com/s0rg/grid) - Generic 2D grid with ray-casting, shadow-casting and path finding.
 - [hexagon](https://github.com/gravitton/hexagon) - Hexagonal grid math: coordinates, ranges, lines and field of view.
 - [Leaf](https://github.com/name5566/leaf) - Lightweight game server framework.
