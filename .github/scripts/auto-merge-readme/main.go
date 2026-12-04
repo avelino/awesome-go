@@ -10,6 +10,11 @@
 // ::warning annotation and in the job summary so it does not go unnoticed.
 // Any other merge error fails the run.
 //
+// The "Post quality report" check must also belong to the latest trusted
+// evaluation of the head: while a PR Quality Checks or PR Quality Report run for
+// it is in flight, or the report has not caught up with the latest checks run,
+// the pull request is skipped.
+//
 // Environment:
 //
 //	GITHUB_TOKEN       token with contents and pull-requests write (read is enough for dry runs)
@@ -138,6 +143,43 @@ func (c *client) pulls(head string) ([]int, error) {
 	return nil, fmt.Errorf("too many open pull requests")
 }
 
+// workflowRuns lists runs of one workflow file, naming them name.
+func (c *client) workflowRuns(file, name, query string) ([]workflowRun, error) {
+	var out struct {
+		Runs []struct {
+			DisplayTitle string    `json:"display_title"`
+			HeadSHA      string    `json:"head_sha"`
+			Status       string    `json:"status"`
+			UpdatedAt    time.Time `json:"updated_at"`
+		} `json:"workflow_runs"`
+	}
+	path := fmt.Sprintf("/repos/%s/actions/workflows/%s/runs?per_page=100&%s", c.repo, file, query)
+	if err := c.do("GET", path, nil, &out); err != nil {
+		return nil, err
+	}
+	runs := make([]workflowRun, len(out.Runs))
+	for i, r := range out.Runs {
+		runs[i] = workflowRun{name, r.DisplayTitle, r.HeadSHA, r.Status, r.UpdatedAt}
+	}
+	return runs, nil
+}
+
+// qualityRuns returns the runs of the PR Quality Checks workflow for head and
+// the recent runs of the PR Quality Report workflow. The report runs have the
+// tip of main as head SHA, so they cannot be filtered by head and are matched
+// by run name instead; the ones still in flight are the newest.
+func (c *client) qualityRuns(head string) ([]workflowRun, error) {
+	checks, err := c.workflowRuns("pr-quality-check.yaml", qualityChecksWorkflow, "head_sha="+url.QueryEscape(head))
+	if err != nil {
+		return nil, err
+	}
+	reports, err := c.workflowRuns("pr-quality-report.yaml", qualityReportWorkflow, "event=workflow_run")
+	if err != nil {
+		return nil, err
+	}
+	return append(checks, reports...), nil
+}
+
 func (c *client) maintainer(cache map[string]bool) func(string) (bool, error) {
 	return func(user string) (bool, error) {
 		if v, ok := cache[user]; ok {
@@ -251,9 +293,11 @@ func (c *client) evaluate(n int, now time.Time, perms map[string]bool, replay bo
 	var cr struct {
 		Total int `json:"total_count"`
 		Runs  []struct {
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
+			ID         int64     `json:"id"`
+			Name       string    `json:"name"`
+			Status     string    `json:"status"`
+			Conclusion string    `json:"conclusion"`
+			StartedAt  time.Time `json:"started_at"`
 		} `json:"check_runs"`
 	}
 	if err := c.do("GET", fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", c.repo, head), nil, &cr); err != nil {
@@ -264,10 +308,21 @@ func (c *client) evaluate(n int, now time.Time, perms map[string]bool, replay bo
 	}
 	runs := make([]checkRun, len(cr.Runs))
 	for i, r := range cr.Runs {
-		runs[i] = checkRun{r.Name, r.Status, r.Conclusion}
+		runs[i] = checkRun{r.ID, r.Name, r.Status, r.Conclusion, r.StartedAt}
 	}
 	if err := checksGreen(runs, requiredChecks, selfCheck); err != nil {
 		return "", err
+	}
+	// A replay looks at merged history, from before the report workflow
+	// existed, so there is no evaluation to wait for.
+	if !replay {
+		wr, err := c.qualityRuns(head)
+		if err != nil {
+			return "", err
+		}
+		if err := evaluationPending(wr, runs, head); err != nil {
+			return "", err
+		}
 	}
 	var st struct {
 		State string `json:"state"`

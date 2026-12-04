@@ -47,6 +47,10 @@ const (
 	maxPages        = 10
 )
 
+// errNotFound marks an HTTP 404 from the API, so callers can tell a missing
+// object from a failure.
+var errNotFound = errors.New("not found")
+
 // apiBase is a variable so tests can point it at a local server.
 var apiBase = "https://api.github.com"
 
@@ -171,17 +175,22 @@ func readHint(dir string) (hint, error) {
 }
 
 // resolve returns the open pull request whose head is cfg.headSHA, or nil
-// when there is none or more than one.
+// when there is none or more than one. A hint that does not match, or does
+// not exist (HTTP 404), only means the open pull requests are searched; any
+// other error from the hint lookup is returned.
 func resolve(cfg config, hintNumber int) (*pull, error) {
 	if hintNumber > 0 {
 		p, err := getPull(cfg, hintNumber)
-		if err != nil {
+		switch {
+		case errors.Is(err, errNotFound):
+			fmt.Printf("artifact hint #%d was not found, searching open pull requests\n", hintNumber)
+		case err != nil:
 			return nil, err
-		}
-		if p.State == "open" && p.Head.SHA == cfg.headSHA {
+		case p.State == "open" && p.Head.SHA == cfg.headSHA:
 			return p, nil
+		default:
+			fmt.Printf("artifact hint #%d does not match the trusted head, searching open pull requests\n", hintNumber)
 		}
-		fmt.Printf("artifact hint #%d does not match the trusted head, searching open pull requests\n", hintNumber)
 	}
 
 	var match []pull
@@ -244,7 +253,11 @@ func apiGet(cfg config, path string, out any) error {
 		return fmt.Errorf("GET %s: %w", path, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: HTTP %d", path, resp.StatusCode)
+		err := fmt.Errorf("GET %s: HTTP %d", path, resp.StatusCode)
+		if resp.StatusCode == http.StatusNotFound {
+			return fmt.Errorf("%w: %w", err, errNotFound)
+		}
+		return err
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("GET %s: %w", path, err)

@@ -145,6 +145,22 @@ func TestRunHintMismatchFallsBackToList(t *testing.T) {
 	}
 }
 
+// A hint that names a pull request that does not exist (HTTP 404) is as
+// unusable as a mismatched one: the search by trusted head SHA must still run.
+func TestRunHintNotFoundFallsBackToList(t *testing.T) {
+	cfg := testConfig(t)
+	writeArtifact(t, cfg, `{"number":7}`)
+	// fakeAPI answers /pulls/7 with 404 because #7 is not in its list.
+	fakeAPI(t, pullJSON(9, "open", trustedSHA, "main", "real"))
+	if err := run(cfg); err != nil {
+		t.Fatal(err)
+	}
+	out := readOutput(t, cfg)
+	if !strings.Contains(out, "found=true\nnumber=9\n") {
+		t.Errorf("want #9 from the list, got %q", out)
+	}
+}
+
 func TestRunNoMatchAndTwoMatches(t *testing.T) {
 	cases := map[string][]map[string]any{
 		"none": {pullJSON(1, "open", otherSHA, "main", "")},

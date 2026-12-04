@@ -25,8 +25,49 @@ on:
 permissions: {}
 
 jobs:
+  # Creates the "Post quality report" check as in_progress before anything is
+  # evaluated, on the head SHA of the triggering run. On a recheck of the same
+  # SHA (for example after the pull request body is edited) this replaces an
+  # older passing check right away, so auto-merge cannot read a stale success
+  # while the new evaluation runs. The report job completes this same check.
+  # The SHA comes from the workflow_run payload, so it does not need the
+  # pull request lookup. Not gated on the conclusion of the triggering run: a
+  # cancelled run ends in a check that is not a success.
+  start:
+    name: Start quality report check
+    if: >-
+      github.repository == 'avelino/awesome-go' &&
+      github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      checks: write
+    outputs:
+      check_id: ${{ steps.create.outputs.check_id }}
+    steps:
+      - name: Create the "Post quality report" check as in progress
+        id: create
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          id="$(gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" \
+            -f name='Post quality report' \
+            -f head_sha="$HEAD_SHA" \
+            -f status=in_progress \
+            -f details_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f 'output[title]=Post quality report' \
+            -f 'output[summary]=The quality checks are running.' \
+            --jq .id)"
+          if ! printf '%s' "$id" | grep -Eq '^[0-9]+$'; then
+            echo "Unexpected check run id: $id" >&2
+            exit 1
+          fi
+          echo "check_id=$id" >> "$GITHUB_OUTPUT"
+
   evaluate:
     name: Re-run quality checks from main
+    needs: start
     # cancelled, skipped and action_required runs have nothing to report. In
     # particular a cancelled run must not end in a passing required check.
     if: >-
@@ -121,15 +162,17 @@ jobs:
 
   report:
     name: Post quality report
-    needs: evaluate
-    if: always() && needs.evaluate.outputs.found == 'true'
+    needs: [start, evaluate]
+    # Runs whenever the check was created, even if evaluate failed or was
+    # skipped, so the check is always completed.
+    if: always() && needs.start.outputs.check_id != ''
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
       checks: write
     steps:
       - name: Post quality report comment
-        if: needs.evaluate.result == 'success' && needs.evaluate.outputs.is_package_pr == 'true'
+        if: needs.evaluate.outputs.found == 'true' && needs.evaluate.result == 'success' && needs.evaluate.outputs.is_package_pr == 'true'
         uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3
         with:
           header: pr-quality-check
@@ -143,7 +186,7 @@ jobs:
             ${{ needs.evaluate.outputs.diff_comment }}
 
       - name: Post skip notice
-        if: needs.evaluate.result == 'success' && needs.evaluate.outputs.is_package_pr == 'false'
+        if: needs.evaluate.outputs.found == 'true' && needs.evaluate.result == 'success' && needs.evaluate.outputs.is_package_pr == 'false'
         uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3
         with:
           header: pr-quality-check
@@ -156,7 +199,7 @@ jobs:
             _This is expected for maintenance, documentation, or workflow PRs._
 
       - name: Sync labels
-        if: needs.evaluate.result == 'success' && needs.evaluate.outputs.labels != ''
+        if: needs.evaluate.outputs.found == 'true' && needs.evaluate.result == 'success' && needs.evaluate.outputs.labels != ''
         # Replace the unmaintained Node 12 label action with the preinstalled gh CLI.
         shell: bash
         env:
@@ -176,15 +219,19 @@ jobs:
           gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" "${args[@]}"
 
       # This is the check auto-merge requires, named exactly "Post quality
-      # report". It is created on the PR head SHA, as success only when the
+      # report". The start job created it as in_progress on the head SHA of the
+      # triggering run; this step completes that same check, so an older result
+      # on the same SHA is never the latest one. It is success only when the
       # trusted re-run finished and neither the quality nor the diff checks
-      # failed.
-      - name: Create the "Post quality report" check
+      # failed. A cancelled, skipped or incomplete run, or one that found no
+      # single pull request, never ends in a passing required check.
+      - name: Complete the "Post quality report" check
         if: always()
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ needs.evaluate.outputs.head_sha }}
+          CHECK_ID: ${{ needs.start.outputs.check_id }}
+          FOUND: ${{ needs.evaluate.outputs.found }}
           IS_PACKAGE_PR: ${{ needs.evaluate.outputs.is_package_pr }}
           FAIL: ${{ needs.evaluate.outputs.fail }}
           DIFF_FAIL: ${{ needs.evaluate.outputs.diff_fail }}
@@ -192,11 +239,21 @@ jobs:
           DIFF_OUTCOME: ${{ needs.evaluate.outputs.diff_outcome }}
           EVALUATE_RESULT: ${{ needs.evaluate.result }}
         run: |
+          if ! printf '%s' "$CHECK_ID" | grep -Eq '^[0-9]+$'; then
+            echo "Unexpected check run id: $CHECK_ID" >&2
+            exit 1
+          fi
           conclusion=success
           summary="Quality and diff checks passed."
-          if [ "$EVALUATE_RESULT" != "success" ]; then
+          if [ "$EVALUATE_RESULT" = "skipped" ] || [ "$EVALUATE_RESULT" = "cancelled" ]; then
+            conclusion=cancelled
+            summary="The quality checks did not run."
+          elif [ "$EVALUATE_RESULT" != "success" ]; then
             conclusion=failure
             summary="The quality checks could not be completed."
+          elif [ "$FOUND" != "true" ]; then
+            conclusion=skipped
+            summary="No single open pull request has this head."
           elif [ "$IS_PACKAGE_PR" = "true" ]; then
             if [ "$FAIL" = "true" ] || [ "$DIFF_FAIL" = "true" ] || [ "$QUALITY_OUTCOME" != "success" ] || [ "$DIFF_OUTCOME" != "success" ]; then
               conclusion=failure
@@ -209,9 +266,7 @@ jobs:
             summary="Not a package PR, quality checks do not apply."
           fi
           echo "Conclusion: $conclusion"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" \
-            -f name='Post quality report' \
-            -f head_sha="$HEAD_SHA" \
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/check-runs/$CHECK_ID" \
             -f status=completed \
             -f conclusion="$conclusion" \
             -f details_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
