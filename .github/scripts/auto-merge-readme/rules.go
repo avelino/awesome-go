@@ -16,9 +16,25 @@ var (
 	reRepoPath = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)/?$`)
 )
 
+// reReportTitle matches the run name of the PR Quality Report workflow, which
+// carries the head SHA of the pull request it reported on. Keep the prefix in
+// sync with run-name in .github/workflows/pr-quality-report.yaml.
+var reReportTitle = regexp.MustCompile(`^PR Quality Report for ([0-9a-f]{40})$`)
+
 type repoRef struct{ Owner, Name string }
 
 func (r repoRef) String() string { return r.Owner + "/" + r.Name }
+
+// reportHeadSHA returns the pull request head SHA named by the run name of a
+// PR Quality Report run. The run's own head_sha is the tip of main, so the
+// title is the only place that says which pull request was reported.
+func reportHeadSHA(title string) (string, bool) {
+	m := reReportTitle.FindStringSubmatch(title)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
 
 // onlyReadme reports whether the changed file list is exactly README.md.
 func onlyReadme(files []string) bool {

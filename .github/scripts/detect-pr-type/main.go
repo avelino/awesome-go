@@ -4,7 +4,7 @@
 // Removal-only and formatting-only README changes skip them.
 //
 // It reads the PR file list through the API and never checks out or runs PR
-// code, so it is safe under pull_request_target.
+// code, so it is safe to run from the trusted PR Quality Report workflow on main.
 package main
 
 import (

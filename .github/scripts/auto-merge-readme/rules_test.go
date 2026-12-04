@@ -5,9 +5,33 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestReportHeadSHA(t *testing.T) {
+	sha := "0123456789abcdef0123456789abcdef01234567"
+	cases := []struct {
+		title string
+		want  string
+		ok    bool
+	}{
+		{"PR Quality Report for " + sha, sha, true},
+		{"PR Quality Report for 0123456", "", false},
+		{"PR Quality Report for " + strings.ToUpper(sha), "", false},
+		{"PR Quality Report for " + sha + "0", "", false},
+		{"PR Quality Report for " + sha + "\nx", "", false},
+		{"Other Report for " + sha, "", false},
+		{"", "", false},
+	}
+	for _, c := range cases {
+		got, ok := reportHeadSHA(c.title)
+		if got != c.want || ok != c.ok {
+			t.Errorf("reportHeadSHA(%q) = %q, %v; want %q, %v", c.title, got, ok, c.want, c.ok)
+		}
+	}
+}
 
 func TestOnlyReadme(t *testing.T) {
 	cases := []struct {

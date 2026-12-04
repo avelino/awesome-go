@@ -1,0 +1,219 @@
+name: PR Quality Report
+
+# Trusted side of the PR quality checks. It runs when "PR Quality Checks"
+# completes (workflow_run), always from the workflow file and the code on main,
+# with a token that can comment, label and create checks.
+#
+# The pull request is data here, never code:
+#   - main is checked out, never the PR head.
+#   - The PR head is only fetched as git objects, the way the diff check reads
+#     them, and the scripts that run are the ones on main.
+#   - The artifact from the triggering run is an untrusted hint. The pull
+#     request is found through the head SHA that GitHub puts in the workflow_run
+#     payload, and the result comes from re-running the checks below.
+#
+# The run name carries the head SHA so auto-merge knows which PR to evaluate
+# when this workflow completes. Keep it in sync with reReportTitle in
+# .github/scripts/auto-merge-readme/rules.go.
+run-name: PR Quality Report for ${{ github.event.workflow_run.head_sha }}
+
+on:
+  workflow_run:
+    workflows: ["PR Quality Checks"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  evaluate:
+    name: Re-run quality checks from main
+    # cancelled, skipped and action_required runs have nothing to report. In
+    # particular a cancelled run must not end in a passing required check.
+    if: >-
+      github.repository == 'avelino/awesome-go' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    container: golang:1.27.4
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      found: ${{ steps.resolve.outputs.found }}
+      number: ${{ steps.resolve.outputs.number }}
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+      is_package_pr: ${{ steps.detect.outputs.is_package_pr }}
+      comment: ${{ steps.quality.outputs.comment }}
+      labels: ${{ steps.quality.outputs.labels }}
+      fail: ${{ steps.quality.outputs.fail }}
+      diff_comment: ${{ steps.diff.outputs.diff_comment }}
+      diff_fail: ${{ steps.diff.outputs.diff_fail }}
+      quality_outcome: ${{ steps.quality.outcome }}
+      diff_outcome: ${{ steps.diff.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Only this run's artifact, by run id, and outside the workspace. A
+      # missing artifact is fine: it is only a hint.
+      - name: Download PR data
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-quality
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/pr-quality-artifact
+
+      - name: Find the pull request
+        id: resolve
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          ARTIFACT_DIR: ${{ runner.temp }}/pr-quality-artifact
+        run: go run ./.github/scripts/pr-quality-report/
+
+      - name: Fetch base branch and PR head
+        if: steps.resolve.outputs.found == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ steps.resolve.outputs.base_ref }}
+          PR_NUMBER: ${{ steps.resolve.outputs.number }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          AUTH="$(printf '%s' "x-access-token:${GITHUB_TOKEN}" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" fetch origin "$BASE_REF"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" fetch origin "+refs/pull/${PR_NUMBER}/head"
+
+      # The scripts read the pull request from GITHUB_EVENT_PATH. It is set in
+      # the shell because the runner already defines it for this run.
+      - name: Check if README.md adds package entries
+        id: detect
+        if: steps.resolve.outputs.found == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_PATH: ${{ steps.resolve.outputs.event_path }}
+        run: GITHUB_EVENT_PATH="$EVENT_PATH" go run ./.github/scripts/detect-pr-type/
+
+      - name: Run quality checks
+        id: quality
+        if: steps.detect.outputs.is_package_pr == 'true'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_PATH: ${{ steps.resolve.outputs.event_path }}
+        run: GITHUB_EVENT_PATH="$EVENT_PATH" go run ./.github/scripts/check-quality/
+
+      - name: Run diff checks
+        id: diff
+        if: steps.detect.outputs.is_package_pr == 'true'
+        continue-on-error: true
+        env:
+          EVENT_PATH: ${{ steps.resolve.outputs.event_path }}
+          BASE_REF: ${{ steps.resolve.outputs.base_ref }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+        run: GITHUB_EVENT_PATH="$EVENT_PATH" GITHUB_BASE_REF="$BASE_REF" PR_HEAD_SHA="$HEAD_SHA" go run ./.github/scripts/check-pr-diff/
+
+  report:
+    name: Post quality report
+    needs: evaluate
+    if: always() && needs.evaluate.outputs.found == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      checks: write
+    steps:
+      - name: Post quality report comment
+        if: needs.evaluate.result == 'success' && needs.evaluate.outputs.is_package_pr == 'true'
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3
+        with:
+          header: pr-quality-check
+          # workflow_run has no pull request in its payload, so say which one.
+          number_force: ${{ needs.evaluate.outputs.number }}
+          message: |
+            ${{ needs.evaluate.outputs.comment }}
+
+            ---
+
+            ${{ needs.evaluate.outputs.diff_comment }}
+
+      - name: Post skip notice
+        if: needs.evaluate.result == 'success' && needs.evaluate.outputs.is_package_pr == 'false'
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3
+        with:
+          header: pr-quality-check
+          number_force: ${{ needs.evaluate.outputs.number }}
+          message: |
+            ## Automated Quality Checks
+
+            **Skipped**: this PR does not add a new link to `README.md` (no README change, a removal, or a formatting fix), so package quality checks do not apply.
+
+            _This is expected for maintenance, documentation, or workflow PRs._
+
+      - name: Sync labels
+        if: needs.evaluate.result == 'success' && needs.evaluate.outputs.labels != ''
+        # Replace the unmaintained Node 12 label action with the preinstalled gh CLI.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ needs.evaluate.outputs.number }}
+          LABELS: ${{ needs.evaluate.outputs.labels }}
+        run: |
+          args=()
+          while IFS= read -r label; do
+            label="$(printf '%s' "$label" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+            [ -n "$label" ] && args+=(--add-label "$label")
+          done < <(printf '%s\n' "$LABELS" | tr ',' '\n')
+          if [ "${#args[@]}" -eq 0 ]; then
+            echo "No labels to add."
+            exit 0
+          fi
+          gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" "${args[@]}"
+
+      # This is the check auto-merge requires, named exactly "Post quality
+      # report". It is created on the PR head SHA, as success only when the
+      # trusted re-run finished and neither the quality nor the diff checks
+      # failed.
+      - name: Create the "Post quality report" check
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ needs.evaluate.outputs.head_sha }}
+          IS_PACKAGE_PR: ${{ needs.evaluate.outputs.is_package_pr }}
+          FAIL: ${{ needs.evaluate.outputs.fail }}
+          DIFF_FAIL: ${{ needs.evaluate.outputs.diff_fail }}
+          QUALITY_OUTCOME: ${{ needs.evaluate.outputs.quality_outcome }}
+          DIFF_OUTCOME: ${{ needs.evaluate.outputs.diff_outcome }}
+          EVALUATE_RESULT: ${{ needs.evaluate.result }}
+        run: |
+          conclusion=success
+          summary="Quality and diff checks passed."
+          if [ "$EVALUATE_RESULT" != "success" ]; then
+            conclusion=failure
+            summary="The quality checks could not be completed."
+          elif [ "$IS_PACKAGE_PR" = "true" ]; then
+            if [ "$FAIL" = "true" ] || [ "$DIFF_FAIL" = "true" ] || [ "$QUALITY_OUTCOME" != "success" ] || [ "$DIFF_OUTCOME" != "success" ]; then
+              conclusion=failure
+              summary="Quality or diff checks failed. See the PR comment."
+            fi
+          elif [ "$IS_PACKAGE_PR" != "false" ]; then
+            conclusion=failure
+            summary="The PR type could not be determined."
+          else
+            summary="Not a package PR, quality checks do not apply."
+          fi
+          echo "Conclusion: $conclusion"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" \
+            -f name='Post quality report' \
+            -f head_sha="$HEAD_SHA" \
+            -f status=completed \
+            -f conclusion="$conclusion" \
+            -f details_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f 'output[title]=Post quality report' \
+            -f "output[summary]=$summary"

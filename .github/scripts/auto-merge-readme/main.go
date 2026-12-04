@@ -17,6 +17,8 @@
 //	DRY_RUN            "false" to merge; anything else only reports
 //	PR_NUMBERS         optional space separated list; defaults to all open PRs
 //	HEAD_SHA           optional; only the open PR with this head is evaluated
+//	REPORT_TITLE       optional; run name of a PR Quality Report run. Its head SHA
+//	                   replaces HEAD_SHA, and an invalid title evaluates nothing
 //	REPLAY             "true" (dry run only) evaluates already merged PRs as of
 //	                   their merge time, to check the rules against history
 package main
@@ -35,8 +37,9 @@ import (
 	"time"
 )
 
-// "Post quality report" carries the blocking quality and diff checks from
-// PR Quality Checks, so it must have run and passed, not just be absent.
+// "Post quality report" is the check run created by the PR Quality Report
+// workflow from the blocking quality and diff checks, so it must have run and
+// passed, not just be absent.
 var requiredChecks = []string{"Running test", "Post quality report"}
 
 const selfCheck = "Auto-merge README PRs"
@@ -293,6 +296,16 @@ func main() {
 		os.Exit(1)
 	}
 
+	head := os.Getenv("HEAD_SHA")
+	if title := os.Getenv("REPORT_TITLE"); title != "" {
+		sha, ok := reportHeadSHA(title)
+		if !ok {
+			fmt.Printf("run name %q does not name a pull request head, nothing to evaluate\n", title)
+			return
+		}
+		head = sha
+	}
+
 	var nums []int
 	if s := strings.Fields(os.Getenv("PR_NUMBERS")); len(s) > 0 {
 		for _, f := range s {
@@ -305,7 +318,7 @@ func main() {
 		}
 	} else {
 		var err error
-		if nums, err = c.pulls(os.Getenv("HEAD_SHA")); err != nil {
+		if nums, err = c.pulls(head); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
