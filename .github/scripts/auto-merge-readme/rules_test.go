@@ -5,9 +5,33 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestReportHeadSHA(t *testing.T) {
+	sha := "0123456789abcdef0123456789abcdef01234567"
+	cases := []struct {
+		title string
+		want  string
+		ok    bool
+	}{
+		{"PR Quality Report for " + sha, sha, true},
+		{"PR Quality Report for 0123456", "", false},
+		{"PR Quality Report for " + strings.ToUpper(sha), "", false},
+		{"PR Quality Report for " + sha + "0", "", false},
+		{"PR Quality Report for " + sha + "\nx", "", false},
+		{"Other Report for " + sha, "", false},
+		{"", "", false},
+	}
+	for _, c := range cases {
+		got, ok := reportHeadSHA(c.title)
+		if got != c.want || ok != c.ok {
+			t.Errorf("reportHeadSHA(%q) = %q, %v; want %q, %v", c.title, got, ok, c.want, c.ok)
+		}
+	}
+}
 
 func TestOnlyReadme(t *testing.T) {
 	cases := []struct {
@@ -149,18 +173,124 @@ func TestApprovalStatus(t *testing.T) {
 
 func TestChecksGreen(t *testing.T) {
 	req := []string{"Running test"}
-	c := func(n, s, cc string) checkRun { return checkRun{n, s, cc} }
-	if err := checksGreen([]checkRun{c("Running test", "completed", "success"), c("Skip", "completed", "skipped"), c("Auto merge", "in_progress", "")}, req, "Auto merge"); err != nil {
+	reqReport := []string{"Running test", "Post quality report"}
+	// A higher id is a later check run. started_at is only a fallback for
+	// equal ids.
+	c := func(id int64, n, s, cc string) checkRun { return checkRun{ID: id, Name: n, Status: s, Conclusion: cc} }
+	if err := checksGreen([]checkRun{c(1, "Running test", "completed", "success"), c(2, "Skip", "completed", "skipped"), c(3, "Auto merge", "in_progress", "")}, req, "Auto merge"); err != nil {
 		t.Errorf("green: %v", err)
 	}
-	for name, runs := range map[string][]checkRun{
-		"missing":   {c("Other", "completed", "success")},
-		"failed":    {c("Running test", "completed", "success"), c("Repository quality checks", "completed", "failure")},
-		"running":   {c("Running test", "in_progress", "")},
-		"cancelled": {c("Running test", "completed", "cancelled")},
+	green := map[string]struct {
+		runs []checkRun
+		req  []string
+	}{
+		"older failure, newer success": {
+			[]checkRun{c(1, "Running test", "completed", "failure"), c(2, "Running test", "completed", "success")}, req,
+		},
+		"newer success listed first": {
+			[]checkRun{c(2, "Running test", "completed", "success"), c(1, "Running test", "completed", "failure")}, req,
+		},
+		"older failure, newer success on the report": {
+			[]checkRun{c(1, "Running test", "completed", "success"), c(2, "Post quality report", "completed", "failure"), c(3, "Post quality report", "completed", "success")}, reqReport,
+		},
+		"older in_progress, newer success": {
+			[]checkRun{c(1, "Running test", "in_progress", ""), c(2, "Running test", "completed", "success")}, req,
+		},
+	}
+	for name, tc := range green {
+		if err := checksGreen(tc.runs, tc.req, "Auto merge"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		runs []checkRun
+		req  []string
+	}{
+		"missing":   {[]checkRun{c(1, "Other", "completed", "success")}, req},
+		"failed":    {[]checkRun{c(1, "Running test", "completed", "success"), c(2, "Repository quality checks", "completed", "failure")}, req},
+		"running":   {[]checkRun{c(1, "Running test", "in_progress", "")}, req},
+		"cancelled": {[]checkRun{c(1, "Running test", "completed", "cancelled")}, req},
+		"older success, newer failure": {
+			[]checkRun{c(1, "Running test", "completed", "success"), c(2, "Running test", "completed", "failure")}, req,
+		},
+		"older success, newer in_progress": {
+			[]checkRun{c(1, "Running test", "completed", "success"), c(2, "Running test", "in_progress", "")}, req,
+		},
+		"older success, newer queued": {
+			[]checkRun{c(1, "Running test", "completed", "success"), c(2, "Running test", "queued", "")}, req,
+		},
+		"stale report success, newer report in_progress": {
+			[]checkRun{c(1, "Running test", "completed", "success"), c(2, "Post quality report", "completed", "success"), c(3, "Post quality report", "in_progress", "")}, reqReport,
+		},
+		"latest by id is the failure, listed first": {
+			[]checkRun{c(3, "Running test", "completed", "failure"), c(2, "Running test", "completed", "success")}, req,
+		},
 	} {
-		if err := checksGreen(runs, req, "Auto merge"); err == nil {
+		if err := checksGreen(tc.runs, tc.req, "Auto merge"); err == nil {
 			t.Errorf("%s: want error", name)
+		}
+	}
+
+	// Equal ids fall back to started_at.
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	older := checkRun{ID: 5, Name: "Running test", Status: "completed", Conclusion: "failure", StartedAt: t0}
+	newer := checkRun{ID: 5, Name: "Running test", Status: "completed", Conclusion: "success", StartedAt: t0.Add(time.Minute)}
+	if err := checksGreen([]checkRun{newer, older}, req, "Auto merge"); err != nil {
+		t.Errorf("same id, newer started_at success: %v", err)
+	}
+	if err := checksGreen([]checkRun{older, newer}, req, "Auto merge"); err != nil {
+		t.Errorf("same id, newer started_at success (reordered): %v", err)
+	}
+}
+
+func TestEvaluationPending(t *testing.T) {
+	const head = "0123456789abcdef0123456789abcdef01234567"
+	const other = "fedcba9876543210fedcba9876543210fedcba98"
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Minute)
+	t2 := t0.Add(2 * time.Minute)
+	title := func(sha string) string { return "PR Quality Report for " + sha }
+
+	checksRun := func(sha, status string, updated time.Time) workflowRun {
+		return workflowRun{Name: qualityChecksWorkflow, DisplayTitle: "Some PR", HeadSHA: sha, Status: status, UpdatedAt: updated}
+	}
+	reportRun := func(sha, status string) workflowRun {
+		return workflowRun{Name: qualityReportWorkflow, DisplayTitle: title(sha), HeadSHA: "main-tip", Status: status, UpdatedAt: t1}
+	}
+	report := func(id int64, started time.Time) checkRun {
+		return checkRun{ID: id, Name: reportCheck, Status: "completed", Conclusion: "success", StartedAt: started}
+	}
+
+	cases := []struct {
+		name   string
+		runs   []workflowRun
+		checks []checkRun
+		want   bool // true: pending
+	}{
+		{"report check started after the checks run", []workflowRun{checksRun(head, "completed", t0), reportRun(head, "completed")}, []checkRun{report(10, t1)}, false},
+		{"checks run in_progress", []workflowRun{checksRun(head, "in_progress", t0)}, []checkRun{report(10, t1)}, true},
+		{"checks run queued", []workflowRun{checksRun(head, "queued", t0)}, []checkRun{report(10, t1)}, true},
+		{"report run queued", []workflowRun{checksRun(head, "completed", t0), reportRun(head, "queued")}, []checkRun{report(10, t1)}, true},
+		{"report run in_progress", []workflowRun{checksRun(head, "completed", t0), reportRun(head, "in_progress")}, []checkRun{report(10, t1)}, true},
+		{"report run in_progress for another sha", []workflowRun{checksRun(head, "completed", t0), reportRun(other, "in_progress")}, []checkRun{report(10, t1)}, false},
+		{"checks run in_progress for another sha", []workflowRun{checksRun(head, "completed", t0), checksRun(other, "in_progress", t2)}, []checkRun{report(10, t1)}, false},
+		{"report run with an unrelated title", []workflowRun{checksRun(head, "completed", t0), {Name: qualityReportWorkflow, DisplayTitle: "whatever", Status: "in_progress"}}, []checkRun{report(10, t1)}, false},
+		{"latest checks run is newer than the latest report check", []workflowRun{checksRun(head, "completed", t2)}, []checkRun{report(10, t1)}, true},
+		{"older checks run is ignored, latest is covered", []workflowRun{checksRun(head, "completed", t2), checksRun(head, "completed", t0)}, []checkRun{report(10, t2.Add(time.Second))}, false},
+		{"older report check started late does not count", []workflowRun{checksRun(head, "completed", t2)}, []checkRun{report(11, t1), report(9, t2.Add(time.Minute))}, true},
+		{"latest report check by id counts", []workflowRun{checksRun(head, "completed", t2)}, []checkRun{report(9, t0), report(11, t2.Add(time.Minute))}, false},
+		{"no report check", []workflowRun{checksRun(head, "completed", t0)}, nil, true},
+		{"report check without started_at", []workflowRun{checksRun(head, "completed", t0)}, []checkRun{report(10, time.Time{})}, true},
+		{"other checks do not count as the report", []workflowRun{checksRun(head, "completed", t0)}, []checkRun{{ID: 10, Name: "Running test", Status: "completed", Conclusion: "success", StartedAt: t1}}, true},
+		{"no trusted evaluation was ever started", nil, nil, false},
+	}
+	for _, tc := range cases {
+		err := evaluationPending(tc.runs, tc.checks, head)
+		if tc.want && err == nil {
+			t.Errorf("%s: want pending, got nil", tc.name)
+		}
+		if !tc.want && err != nil {
+			t.Errorf("%s: want nil, got %v", tc.name, err)
 		}
 	}
 }

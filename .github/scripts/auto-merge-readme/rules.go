@@ -16,9 +16,25 @@ var (
 	reRepoPath = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)/?$`)
 )
 
+// reReportTitle matches the run name of the PR Quality Report workflow, which
+// carries the head SHA of the pull request it reported on. Keep the prefix in
+// sync with run-name in .github/workflows/pr-quality-report.yaml.
+var reReportTitle = regexp.MustCompile(`^PR Quality Report for ([0-9a-f]{40})$`)
+
 type repoRef struct{ Owner, Name string }
 
 func (r repoRef) String() string { return r.Owner + "/" + r.Name }
+
+// reportHeadSHA returns the pull request head SHA named by the run name of a
+// PR Quality Report run. The run's own head_sha is the tip of main, so the
+// title is the only place that says which pull request was reported.
+func reportHeadSHA(title string) (string, bool) {
+	m := reReportTitle.FindStringSubmatch(title)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
 
 // onlyReadme reports whether the changed file list is exactly README.md.
 func onlyReadme(files []string) bool {
@@ -136,17 +152,51 @@ func approvalStatus(reviews []review, head string, isMaintainer func(string) (bo
 	return approvers, nil
 }
 
+// checkRun is a check run on the pull request head commit. A higher ID is a
+// later check run; StartedAt breaks a tie.
 type checkRun struct {
+	ID         int64
 	Name       string
 	Status     string
 	Conclusion string
+	StartedAt  time.Time
+}
+
+// laterThan reports whether c was created after o.
+func (c checkRun) laterThan(o checkRun) bool {
+	if c.ID != o.ID {
+		return c.ID > o.ID
+	}
+	return c.StartedAt.After(o.StartedAt)
+}
+
+// latestChecks keeps the latest check run of each name, in order of first
+// appearance. The same check can run again on one commit (a re-run, or the
+// report created again after an edit), and only the newest says where it
+// stands now.
+func latestChecks(runs []checkRun) []checkRun {
+	idx := map[string]int{}
+	var out []checkRun
+	for _, c := range runs {
+		i, ok := idx[c.Name]
+		if !ok {
+			idx[c.Name] = len(out)
+			out = append(out, c)
+		} else if c.laterThan(out[i]) {
+			out[i] = c
+		}
+	}
+	return out
 }
 
 // checksGreen requires every required check to be present and successful and
-// every other check run on the head commit to be finished without failing.
+// every other check on the head commit to be finished without failing. Only
+// the latest run of each check name counts, so an older failure does not block
+// a newer success and an older success does not cover a newer run that has not
+// finished.
 func checksGreen(runs []checkRun, required []string, self string) error {
 	got := map[string]bool{}
-	for _, c := range runs {
+	for _, c := range latestChecks(runs) {
 		if c.Name == self {
 			continue
 		}
@@ -165,6 +215,82 @@ func checksGreen(runs []checkRun, required []string, self string) error {
 		if !got[r] {
 			return fmt.Errorf("required check %q has not passed", r)
 		}
+	}
+	return nil
+}
+
+// Names of the workflows that produce the trusted evaluation, and of the check
+// run that carries its result. They must match the workflow files.
+const (
+	qualityChecksWorkflow = "PR Quality Checks"
+	qualityReportWorkflow = "PR Quality Report"
+	reportCheck           = "Post quality report"
+)
+
+// workflowRun is a run of one of the quality workflows. For a report run the
+// head SHA is the tip of main, so the pull request head is read from the run
+// name (DisplayTitle) instead.
+type workflowRun struct {
+	Name         string
+	DisplayTitle string
+	HeadSHA      string
+	Status       string
+	// UpdatedAt stands in for the completion time of a finished run, because
+	// the workflow runs API has no completed_at.
+	UpdatedAt time.Time
+}
+
+// evaluationPending returns an error while the trusted evaluation of head is
+// still outstanding, so a "Post quality report" check that is green right now
+// may belong to an earlier evaluation. It is outstanding when:
+//
+//   - a "PR Quality Checks" run for head is not completed;
+//   - a "PR Quality Report" run named for head is not completed;
+//   - the latest completed "PR Quality Checks" run for head finished after the
+//     latest "Post quality report" check started, or there is no such check
+//     with a start time. The report has not caught up yet: this covers the gap
+//     between the checks completing and the report workflow creating its
+//     check.
+//
+// Without any "PR Quality Checks" run for head there is nothing to wait for,
+// and checksGreen still requires the report check.
+func evaluationPending(runs []workflowRun, checks []checkRun, head string) error {
+	var lastDone time.Time
+	for _, r := range runs {
+		switch r.Name {
+		case qualityChecksWorkflow:
+			if r.HeadSHA != head {
+				continue
+			}
+			if r.Status != "completed" {
+				return fmt.Errorf("%q run for %s is %s", r.Name, head[:7], r.Status)
+			}
+			if r.UpdatedAt.After(lastDone) {
+				lastDone = r.UpdatedAt
+			}
+		case qualityReportWorkflow:
+			if sha, ok := reportHeadSHA(r.DisplayTitle); ok && sha == head && r.Status != "completed" {
+				return fmt.Errorf("%q run for %s is %s", r.Name, head[:7], r.Status)
+			}
+		}
+	}
+	if lastDone.IsZero() {
+		return nil
+	}
+
+	var latest *checkRun
+	for i := range checks {
+		if checks[i].Name == reportCheck && (latest == nil || checks[i].laterThan(*latest)) {
+			latest = &checks[i]
+		}
+	}
+	switch {
+	case latest == nil:
+		return fmt.Errorf("%q has not been created for %s yet", reportCheck, head[:7])
+	case latest.StartedAt.IsZero():
+		return fmt.Errorf("%q has no start time", reportCheck)
+	case lastDone.After(latest.StartedAt):
+		return fmt.Errorf("%q started before the latest %q run finished", reportCheck, qualityChecksWorkflow)
 	}
 	return nil
 }

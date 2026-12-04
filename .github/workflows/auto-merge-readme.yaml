@@ -9,13 +9,15 @@ name: Auto-merge README PRs
 # This never checks out or runs PR code: it checks out main and reads the PR
 # through the API. pull_request_review is not used because fork PRs get a
 # read-only token there, so approvals are picked up by the schedule and by
-# the workflow_run hook when the PR checks finish.
+# the workflow_run hook when the PR checks finish. The required check
+# "Post quality report" is created by the PR Quality Report workflow, so that
+# one also triggers this workflow once it has posted the check.
 
 on:
   schedule:
     - cron: "17,47 * * * *"
   workflow_run:
-    workflows: ["tests", "PR Quality Checks"]
+    workflows: ["tests", "PR Quality Checks", "PR Quality Report"]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -39,7 +41,9 @@ jobs:
     name: Auto-merge README PRs
     if: >-
       github.repository == 'avelino/awesome-go' &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target')
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.name == 'PR Quality Report' && github.event.workflow_run.event == 'workflow_run') ||
+        (github.event.workflow_run.name != 'PR Quality Report' && github.event.workflow_run.event == 'pull_request'))
     runs-on: ubuntu-latest
     container: golang:1.27.4
     permissions:
@@ -60,6 +64,10 @@ jobs:
           # workflow_run lists no PRs for forks, so match the run's head SHA
           # instead of scanning every open PR on each check completion.
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          # The head_sha of a PR Quality Report run is the tip of main. Its run
+          # name carries the SHA of the PR it reported on, and that one is used
+          # instead.
+          REPORT_TITLE: ${{ github.event.workflow_run.name == 'PR Quality Report' && github.event.workflow_run.display_title || '' }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
         run: go run ./.github/scripts/auto-merge-readme/
 
