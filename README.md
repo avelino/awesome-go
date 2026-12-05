@@ -2582,7 +2582,7 @@ _Libraries and tools for binary serialization._
 
 ## Server Applications
 
-- [aastro](https://github.com/voidrunner3074/aastro) - lightweight extendable API Gateway in Go - parallel fan-out, flexible aggregation, and zero configuration magic.
+- [aastro](https://github.com/capricont/aastro) - Lightweight extendable API Gateway with parallel fan-out, flexible aggregation, and zero configuration magic.
 - [algernon](https://github.com/xyproto/algernon) - HTTP/2 web server with built-in support for Lua, Markdown, GCSS and Amber.
 - [Caddy](https://github.com/caddyserver/caddy) - Caddy is an alternative, HTTP/2 web server that's easy to configure and use.
 - [Casdoor](https://github.com/casdoor/casdoor) - Identity and access management (IAM) and single sign-on (SSO) server with a web UI, supporting OAuth 2.0, OIDC, SAML, CAS and LDAP.
