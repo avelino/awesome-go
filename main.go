@@ -34,6 +34,19 @@ type Link struct {
 	ProjectSlug string // non-empty if project page exists → internal link
 }
 
+// ReferralURL adds the category page's referral parameters to an external link.
+func (l Link) ReferralURL() string {
+	u, err := url.Parse(l.URL)
+	if err != nil {
+		return l.URL
+	}
+	if u.RawQuery != "" {
+		u.RawQuery += "&"
+	}
+	u.RawQuery += "utm_campaign=awesomego&utm_medium=referral&utm_source=awesomego"
+	return u.String()
+}
+
 // Category describe link category
 type Category struct {
 	Title       string
