@@ -363,7 +363,7 @@ func extractCategory(doc *goquery.Document, selector string) (*Category, error) 
 
 		var links []Link
 		ul.Find("li").Each(func(_ int, selLi *goquery.Selection) {
-			selLink := selLi.Find("a")
+			selLink := selLi.Find("a").First()
 			url, _ := selLink.Attr("href")
 			link := Link{
 				Title: selLink.Text(),
