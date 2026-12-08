@@ -247,6 +247,25 @@ func TestCategoryPageEscapesReadmeValues(t *testing.T) {
 	assertNoLiveMarkup(t, renderedCategory(t, hostileCategory()))
 }
 
+func TestCategoryReferralLinkPreservesDestination(t *testing.T) {
+	const referral = "utm_campaign=awesomego&utm_medium=referral&utm_source=awesomego"
+	for _, tc := range []struct{ url, want string }{
+		{"https://example.com/", "https://example.com/?" + referral},
+		{"https://example.com/playlist?list=abc", "https://example.com/playlist?list=abc&" + referral},
+		{"https://example.com/guide#modules", "https://example.com/guide?" + referral + "#modules"},
+		{"https://example.com/items?id=1&id=2#details", "https://example.com/items?id=1&id=2&" + referral + "#details"},
+	} {
+		t.Run(tc.url, func(t *testing.T) {
+			category := Category{Links: []Link{{Description: "Example", URL: tc.url}}}
+			doc := docFromString(t, renderedCategory(t, category))
+			got, _ := doc.Find(".category-list a").Attr("href")
+			if got != tc.want {
+				t.Errorf("category link = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func ldJSON(t *testing.T, html string) map[string]any {
 	t.Helper()
 
