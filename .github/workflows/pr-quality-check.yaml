@@ -1,7 +1,18 @@
 name: PR Quality Checks
 
+# Informational side of the PR quality checks. It runs on pull_request, so the
+# workflow file and the code it runs come from the pull request itself and
+# cannot be trusted: the token is read-only and no secret is used. Nothing here
+# can block or approve a merge by itself.
+#
+# The official result comes from pr-quality-report.yaml. It starts when this
+# workflow completes (workflow_run, always from main), runs the checks again
+# with the scripts on main, posts the comment and labels, and creates the
+# "Post quality report" check that auto-merge waits for. This workflow only
+# hands it the pull request number and head SHA as an artifact.
+
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
@@ -16,8 +27,6 @@ jobs:
     outputs:
       is_package_pr: ${{ steps.check.outputs.is_package_pr }}
     steps:
-      # Base branch code only. The script reads the PR diff through the API and
-      # never checks out or runs anything from the PR.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -36,23 +45,10 @@ jobs:
     needs: detect
     if: needs.detect.outputs.is_package_pr == 'true'
     runs-on: ubuntu-latest
-    environment: action
     container: golang:1.27.4
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      comment: ${{ steps.quality.outputs.comment }}
-      labels: ${{ steps.quality.outputs.labels }}
-      fail: ${{ steps.quality.outputs.fail }}
-      diff_comment: ${{ steps.diff.outputs.diff_comment }}
-      diff_fail: ${{ steps.diff.outputs.diff_fail }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Run the scripts from the current base branch, not the PR's fork point.
-          # pull_request.base.sha does not follow main as it moves, so older PRs
-          # kept running checks that were already removed (e.g. Go Report Card).
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
@@ -60,12 +56,17 @@ jobs:
       - name: Fetch base branch and PR head
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           AUTH="$(printf '%s' "x-access-token:${GITHUB_TOKEN}" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" fetch origin "${{ github.base_ref }}"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" fetch origin "+refs/pull/${{ github.event.pull_request.number }}/head"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" fetch origin "$BASE_REF"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" fetch origin "+refs/pull/${PR_NUMBER}/head"
 
+      # The two checks below keep continue-on-error: this run is informational,
+      # and a red job here would only block auto-merge through its own check
+      # on the head commit.
       - name: Run quality checks
         id: quality
         continue-on-error: true
@@ -81,66 +82,33 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: go run ./.github/scripts/check-pr-diff/
 
-  report:
-    name: Post quality report
+  # Hands the pull request identity to pr-quality-report.yaml. The reporter
+  # treats it as a hint only and takes the head SHA from the workflow_run
+  # payload.
+  upload:
+    name: Save PR data
     needs: [detect, quality]
-    if: always() && needs.detect.outputs.is_package_pr == 'true' && needs.quality.result != 'cancelled'
+    if: always()
     runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write
     steps:
-      - name: Post quality report comment
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3
-        with:
-          header: pr-quality-check
-          message: |
-            ${{ needs.quality.outputs.comment }}
-
-            ---
-
-            ${{ needs.quality.outputs.diff_comment }}
-
-      - name: Sync labels
-        if: needs.quality.outputs.labels != ''
-        # Replace the unmaintained Node 12 label action with the preinstalled gh CLI.
-        shell: bash
+      - name: Write PR data
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          LABELS: ${{ needs.quality.outputs.labels }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          IS_PACKAGE_PR: ${{ needs.detect.outputs.is_package_pr }}
         run: |
-          args=()
-          while IFS= read -r label; do
-            label="$(printf '%s' "$label" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-            [ -n "$label" ] && args+=(--add-label "$label")
-          done < <(printf '%s\n' "$LABELS" | tr ',' '\n')
-          if [ "${#args[@]}" -eq 0 ]; then
-            echo "No labels to add."
-            exit 0
-          fi
-          gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" "${args[@]}"
+          mkdir -p "$RUNNER_TEMP/pr-quality"
+          jq -n \
+            --argjson number "$PR_NUMBER" \
+            --arg head_sha "$HEAD_SHA" \
+            --arg is_package_pr "${IS_PACKAGE_PR:-unknown}" \
+            '{number: $number, head_sha: $head_sha, is_package_pr: $is_package_pr}' \
+            > "$RUNNER_TEMP/pr-quality/pr-quality.json"
 
-      - name: Fail if critical checks failed
-        if: needs.quality.outputs.fail == 'true' || needs.quality.outputs.diff_fail == 'true'
-        run: |
-          echo "Quality or diff checks failed."
-          exit 1
-
-  skip-notice:
-    name: Skip quality checks (non-package PR)
-    needs: detect
-    if: needs.detect.outputs.is_package_pr == 'false'
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write
-    steps:
-      - name: Post skip notice
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3
+      - name: Upload PR data
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          header: pr-quality-check
-          message: |
-            ## Automated Quality Checks
-
-            **Skipped** — this PR does not add a new link to `README.md` (no README change, a removal, or a formatting fix), so package quality checks do not apply.
-
-            _This is expected for maintenance, documentation, or workflow PRs._
+          name: pr-quality
+          path: ${{ runner.temp }}/pr-quality
+          retention-days: 5
+          if-no-files-found: error
