@@ -438,3 +438,24 @@ func TestCacheFilePathDoesNotCollide(t *testing.T) {
 		}
 	}
 }
+
+func TestCategoryLinkTitleUsesFirstLink(t *testing.T) {
+	doc := docFromString(t, `<h2 id="build-automation">Build Automation</h2>
+<ul>
+<li><a href="https://github.com/kcmvp/gob">gob</a> - <a href="https://docs.gradle.org/">Gradle</a>/<a href="https://maven.apache.org/">Maven</a> like build tool for Go projects.</li>
+<li><a href="https://github.com/example/plain">plain</a> - No links in the description.</li>
+</ul>`)
+
+	category, err := extractCategory(doc, "#build-automation")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, want := range []Link{
+		{Title: "gob", URL: "https://github.com/kcmvp/gob"},
+		{Title: "plain", URL: "https://github.com/example/plain"},
+	} {
+		assertEqual(t, "title", category.Links[i].Title, want.Title)
+		assertEqual(t, "url", category.Links[i].URL, want.URL)
+	}
+}
