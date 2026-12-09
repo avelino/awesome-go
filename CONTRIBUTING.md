@@ -206,9 +206,8 @@ Highly recommended but not required:
   - The project is no longer open-sourced.
   - The project is incompatible with any Go version issued within the last year (there is hopefully an open PR about this at the project).
 
-If the project is hosted on GitHub, include a link to the project's submitter and/or author so
-that they will be notified of the desire to remove the project and have an opportunity to respond.
-The link should be of the form @githubID.
+If the project is hosted on GitHub, mention the original submitter or project author
+with `@username` in your pull request so they can respond to the proposed removal.
 
 If the project is not hosted on GitHub, open an issue at the project in question's repository linking to the PR
 and stating the following:
