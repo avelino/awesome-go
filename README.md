@@ -344,6 +344,7 @@ _Libraries for implementing authentication and authorization._
 
 _Tools for building blockchains._
 
+- [chainpq](https://github.com/Pantani/chainpq) - Experimental post-quantum HD wallet toolkit with BIP-39 mnemonics, PQHD derivation, ML-DSA (FIPS 204) signatures, and chain-isolated adapters.
 - [cometbft](https://github.com/cometbft/cometbft) - A distributed, Byzantine fault-tolerant, deterministic state machine replication engine. It is a fork of Tendermint Core and implements the Tendermint consensus algorithm.
 - [cosmos-sdk](https://github.com/cosmos/cosmos-sdk) - A Framework for Building Public Blockchains in the Cosmos Ecosystem.
 - [erpc](https://github.com/erpc/erpc) - Fault-tolerant RPC proxy for EVM and Solana chains with caching, failover, hedging and rate limiting.
