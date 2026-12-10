@@ -17,7 +17,8 @@ jobs:
       - name: Re-run quality checks on all open PRs
         env:
           # Must use a PAT (not GITHUB_TOKEN) so that close/reopen events
-          # actually trigger other workflows like pr-quality-check.yaml.
+          # actually trigger other workflows like pr-quality-check.yaml, which in
+          # turn starts pr-quality-report.yaml (workflow_run) when it completes.
           # GitHub deliberately ignores events created by GITHUB_TOKEN to prevent loops.
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: |
@@ -33,7 +34,9 @@ jobs:
             echo "[$count/$total] Re-triggering PR #$pr..."
 
             # Close and reopen to trigger the 'reopened' event,
-            # which re-runs pr-quality-check.yaml
+            # which re-runs pr-quality-check.yaml (pull_request). Its completion
+            # starts pr-quality-report.yaml, which posts the "Post quality
+            # report" check that auto-merge needs.
             if gh pr close "$pr" --repo "$GITHUB_REPOSITORY" 2>/dev/null && \
                gh pr reopen "$pr" --repo "$GITHUB_REPOSITORY" 2>/dev/null; then
               echo "  OK"
