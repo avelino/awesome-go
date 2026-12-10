@@ -5,7 +5,7 @@ This document summarizes the project context and the conventions that language m
 ## Project Snapshot
 
 - Purpose: maintain the curated `README.md` list of Go resources and generate the static site via `go run .`.
-- Primary language: Go 1.23 (see `go.mod`). Supporting JavaScript exists only for the GitHub Action in `.github/scripts`.
+- Primary language: Go 1.26 (`go 1.26.0` in `go.mod`, toolchain `go1.27.4`). Supporting JavaScript exists only for the GitHub Action in `.github/scripts`.
 - Key entry points:
   - `main.go`: reads `README.md`, builds category pages, and writes artifacts to `out/` using templates in `tmpl/`.
   - `pkg/markdown` and `pkg/slug`: helper packages used by the generator.
@@ -35,14 +35,16 @@ This document summarizes the project context and the conventions that language m
   - `go test ./...`
   - `go test -run ^TestStaleRepository$` (mirrors the scheduled workflow focus).
 - For list-only modifications, run linting/formatting on touched files if tools are configured locally.
-- The `PR Quality Checks` workflow will run `.github/scripts/check-quality.js`; ensure referenced links in PR bodies are reachable.
+- The `PR Quality Checks` workflow will run `.github/scripts/check-quality` (Go); ensure referenced links in PR bodies are reachable.
 
 ## CI Overview
 
-- `tests.yaml`: runs `go test main_test.go main.go` on pushes/PRs.
-- `pr-quality-check.yaml`: validates PR metadata (forge link, pkg.go.dev, Go Report Card, coverage).
-- `run-check.yaml`: scheduled stale repository audit via `go test -run ^TestStaleRepository$`.
-- `site-deploy.yaml`: builds and deploys the static site to Netlify on `main` pushes.
+- `tests.yaml`: runs `go test main_test.go main.go` on pushes/PRs. The job uses the `golang:1.27.4` container.
+- `pr-quality-check.yaml`: runs on `pull_request` (not `pull_request_target`, which GitHub blocks by default on public repos). It is informational: read-only token, no secrets, and it uploads a small `pr-quality` artifact with the PR number and head SHA. `.github/scripts/detect-pr-type` reads the README.md diff and only runs the checks when the PR adds a new link; removal-only and formatting-only changes skip them. The detect and quality jobs use the `golang:1.27.4` container.
+- `pr-quality-report.yaml`: the trusted half, started by `workflow_run` when `PR Quality Checks` completes and always run from `main`. It finds the PR by the trusted head SHA (the artifact is only a hint), re-runs detect, quality and diff checks with the scripts on `main` (`.github/scripts/pr-quality-report` prepares the inputs), posts the sticky comment, syncs labels and creates the check run named `Post quality report` that auto-merge requires. Its run name `PR Quality Report for <sha>` is read by `auto-merge-readme`; keep both in sync. The `Post quality report` check is created as `in_progress` on the trusted head SHA before anything is evaluated, then the same check is completed with a PATCH, so an older result on the same SHA is never the latest. `auto-merge-readme` only counts the latest check run of each name and skips a PR while a `PR Quality Checks` or `PR Quality Report` run for its head is still outstanding. It only works once the file is on the default branch.
+- `run-check.yaml`: scheduled stale repository audit via `go test -run ^TestStaleRepository$`. The job uses the `golang:1.27.4` container.
+- `site-deploy.yaml`: builds and deploys the static site to Netlify on `main` pushes. The job uses the `golang:1.27.4` container.
+- Third-party actions are pinned to a full commit SHA. `.github/dependabot.yml` opens grouped weekly pull requests for `github-actions` and `gomod`.
 
 ## Documentation & Housekeeping
 

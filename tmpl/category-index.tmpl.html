@@ -110,7 +110,7 @@
                     {{if .ProjectSlug}}
                     <a href="/{{$.Slug}}/{{.ProjectSlug}}/">{{.Description}}</a>
                     {{else}}
-                    <a href="{{.URL}}?utm_campaign=awesomego&amp;utm_medium=referral&amp;utm_source=awesomego" rel="noopener nofollow">{{.Description}}</a>
+                    <a href="{{.ReferralURL}}" rel="noopener nofollow">{{.Description}}</a>
                     {{end}}
                 </li>
                 {{end}}
