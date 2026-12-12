@@ -2434,6 +2434,7 @@ _Unofficial libraries for package and dependency management._
 - [gqlgen](https://github.com/99designs/gqlgen) - go generate based graphql server library.
 - [grapher](https://github.com/reaganiwadha/grapher) - A GraphQL field builder utilizing Go generics with extra utilities and features.
 - [graphql](https://github.com/neelance/graphql-go) - GraphQL server with a focus on ease of use.
+- [graphql](https://github.com/gql-go/graphql) - Code-first implementation of GraphQL, the community-maintained continuation of graphql-go/graphql.
 - [graphql-go](https://github.com/graphql-go/graphql) - Implementation of GraphQL for Go.
 - [gws](https://github.com/Zaba505/gws) - Apollos' "GraphQL over Websocket" client and server implementation.
 - [jsonpath](https://github.com/AsaiYusuke/jsonpath) - A query library for retrieving part of JSON based on JSONPath syntax.
