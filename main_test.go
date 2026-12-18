@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -843,5 +847,219 @@ func TestCategoryLinkTitleUsesFirstLink(t *testing.T) {
 	} {
 		assertEqual(t, "title", category.Links[i].Title, want.Title)
 		assertEqual(t, "url", category.Links[i].URL, want.URL)
+	}
+}
+
+// metaTestServer serves GitHub-like repo metadata and counts requests.
+// Repos named "missing" answer 404 and "broken" answer 500.
+func metaTestServer(t *testing.T, delay time.Duration) (*atomic.Int64, *httptest.Server) {
+	t.Helper()
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		time.Sleep(delay)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/missing"):
+			http.NotFound(w, r)
+		case strings.HasSuffix(r.URL.Path, "/broken"):
+			http.Error(w, "boom", http.StatusInternalServerError)
+		case strings.HasPrefix(r.URL.Path, "/projects/"):
+			fmt.Fprint(w, `{"star_count": 7, "forks_count": 1}`)
+		case r.URL.Path == "/repos/avelino/awesome-go":
+			fmt.Fprint(w, `{"stargazers_count": 1234}`)
+		default:
+			fmt.Fprint(w, `{"stargazers_count": 5, "forks_count": 2, "language": "Go", "pushed_at": "2024-01-02T03:04:05Z"}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	oldGH, oldGL := githubAPIBase, gitlabAPIBase
+	githubAPIBase, gitlabAPIBase = srv.URL, srv.URL
+	t.Cleanup(func() {
+		githubAPIBase, gitlabAPIBase = oldGH, oldGL
+		githubExhausted.Store(false)
+	})
+	t.Chdir(t.TempDir())
+	t.Setenv("AWESOME_SKIP_FETCH", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	return &hits, srv
+}
+
+func metaProjects(n int) []*Project {
+	ps := make([]*Project, 0, n)
+	for i := 0; i < n; i++ {
+		ps = append(ps, &Project{Slug: fmt.Sprintf("p%d", i), Host: "github", Owner: "o", Repo: fmt.Sprintf("r%d", i)})
+	}
+	return ps
+}
+
+func TestFetchProjectMetaParallelAndCache(t *testing.T) {
+	hits, _ := metaTestServer(t, 0)
+	ps := metaProjects(40)
+	ps = append(ps, &Project{Slug: "gl", Host: "gitlab", Owner: "g", Repo: "r", URL: "https://gitlab.com/g/r"})
+
+	stars, err := fetchProjectMeta(ps)
+	requireNoErr(t, err, "fetchProjectMeta")
+	if stars != 1234 {
+		t.Fatalf("listStars = %d, want 1234", stars)
+	}
+	for _, p := range ps {
+		if p.Meta == nil {
+			t.Fatalf("%s has no Meta", p.Slug)
+		}
+		if _, err := os.Stat(cacheFilePath(p)); err != nil {
+			t.Fatalf("cache not written for %s: %v", p.Slug, err)
+		}
+	}
+	if got := hits.Load(); got != 42 { // projects + the list repo
+		t.Fatalf("requests = %d, want 42", got)
+	}
+	if ps[0].Meta.LastPush != "2024-01-02" || ps[40].Meta.Stars != 7 {
+		t.Fatalf("unexpected Meta: %+v / %+v", ps[0].Meta, ps[40].Meta)
+	}
+
+	for _, p := range ps {
+		p.Meta = nil
+	}
+	stars, err = fetchProjectMeta(ps)
+	requireNoErr(t, err, "second fetchProjectMeta")
+	if stars != 1234 || hits.Load() != 42 {
+		t.Fatalf("second call hit the network: stars=%d requests=%d", stars, hits.Load())
+	}
+	for _, p := range ps {
+		if p.Meta == nil {
+			t.Fatalf("%s has no Meta from cache", p.Slug)
+		}
+	}
+}
+
+func TestFetchProjectMetaNon200(t *testing.T) {
+	metaTestServer(t, 0)
+	ps := metaProjects(3)
+	ps = append(ps,
+		&Project{Slug: "m", Host: "github", Owner: "o", Repo: "missing"},
+		&Project{Slug: "b", Host: "github", Owner: "o", Repo: "broken"},
+	)
+	_, err := fetchProjectMeta(ps)
+	requireNoErr(t, err, "fetchProjectMeta")
+	for _, p := range ps[:3] {
+		if p.Meta == nil {
+			t.Fatalf("%s should have Meta", p.Slug)
+		}
+	}
+	for _, p := range ps[3:] {
+		if p.Meta != nil {
+			t.Fatalf("%s should have nil Meta", p.Slug)
+		}
+	}
+}
+
+func TestFetchProjectMetaSkipEnv(t *testing.T) {
+	hits, _ := metaTestServer(t, 0)
+	t.Setenv("AWESOME_SKIP_FETCH", "1")
+	ps := metaProjects(3)
+	stars, err := fetchProjectMeta(ps)
+	requireNoErr(t, err, "fetchProjectMeta")
+	if stars != 0 || hits.Load() != 0 || ps[0].Meta != nil {
+		t.Fatalf("skip not honored: stars=%d requests=%d", stars, hits.Load())
+	}
+}
+
+func TestFetchProjectMetaDedup(t *testing.T) {
+	hits, _ := metaTestServer(t, 0)
+	ps := []*Project{
+		{Slug: "a", Host: "github", Owner: "o", Repo: "same"},
+		{Slug: "b", Host: "github", Owner: "o", Repo: "same"},
+	}
+	_, err := fetchProjectMeta(ps)
+	requireNoErr(t, err, "fetchProjectMeta")
+	if hits.Load() != 2 { // list repo + one shared project
+		t.Fatalf("requests = %d, want 2", hits.Load())
+	}
+	if ps[0].Meta == nil || ps[1].Meta == nil {
+		t.Fatal("both projects should have Meta")
+	}
+}
+
+func TestFetchProjectMetaRateLimitRetry(t *testing.T) {
+	var calls atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		fmt.Fprint(w, `{"stargazers_count": 9}`)
+	}))
+	defer srv.Close()
+	old := githubAPIBase
+	githubAPIBase = srv.URL
+	defer func() { githubAPIBase = old }()
+
+	req, err := http.NewRequest("GET", srv.URL+"/x", nil)
+	requireNoErr(t, err, "request")
+	resp, err := doMetaRequest(srv.Client(), req)
+	requireNoErr(t, err, "doMetaRequest")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || calls.Load() != 2 {
+		t.Fatalf("status=%d calls=%d, want 200 after one retry", resp.StatusCode, calls.Load())
+	}
+}
+
+func TestFetchProjectMetaRateLimitExhausted(t *testing.T) {
+	var calls atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.Header().Set("X-RateLimit-Reset", fmt.Sprint(time.Now().Add(time.Hour).Unix()))
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	oldBase := githubAPIBase
+	githubAPIBase = srv.URL
+	t.Cleanup(func() { githubAPIBase = oldBase; githubExhausted.Store(false) })
+	t.Chdir(t.TempDir())
+	t.Setenv("AWESOME_SKIP_FETCH", "")
+
+	ps := metaProjects(5)
+	start := time.Now()
+	_, err := fetchProjectMeta(ps)
+	requireNoErr(t, err, "fetchProjectMeta")
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("exhausted quota should not wait")
+	}
+	for _, p := range ps {
+		if p.Meta != nil {
+			t.Fatalf("%s should have nil Meta", p.Slug)
+		}
+	}
+	if calls.Load() > int64(metaWorkers)+1 {
+		t.Fatalf("requests = %d, later projects should be skipped", calls.Load())
+	}
+}
+
+func BenchmarkFetchProjectMeta(b *testing.B) {
+	for _, workers := range []int{1, 8} {
+		b.Run(fmt.Sprintf("workers=%d", workers), func(b *testing.B) {
+			old := metaWorkers
+			metaWorkers = workers
+			defer func() { metaWorkers = old }()
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					time.Sleep(150 * time.Millisecond)
+					fmt.Fprint(w, `{"stargazers_count": 5}`)
+				}))
+				oldBase := githubAPIBase
+				githubAPIBase = srv.URL
+				b.Chdir(b.TempDir())
+				b.Setenv("AWESOME_SKIP_FETCH", "")
+				b.StartTimer()
+				_, _ = fetchProjectMeta(metaProjects(300))
+				b.StopTimer()
+				githubAPIBase = oldBase
+				srv.Close()
+			}
+		})
 	}
 }

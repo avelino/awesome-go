@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -500,9 +502,24 @@ func redirectsWriter(cat *catalog.Catalog) func(io.Writer) error {
 	}
 }
 
+// Tuning for the metadata fetch. metaWorkers is a var so the benchmark can compare
+// sequential and parallel runs; keep it low to stay clear of secondary rate limits.
+var (
+	metaWorkers      = 8
+	metaMaxRetries   = 2
+	maxRateLimitWait = 60 * time.Second
+
+	githubAPIBase = "https://api.github.com"
+	gitlabAPIBase = "https://gitlab.com/api/v4"
+
+	// githubExhausted is set when the GitHub quota is used up and the reset is too
+	// far away to wait for, so the remaining GitHub fetches are skipped.
+	githubExhausted atomic.Bool
+)
+
 // fetchProjectMeta fetches metadata from GitHub/GitLab APIs with file-per-repo
-// caching. It also returns the star count of the list repository (0 when
-// unknown or when fetching is disabled).
+// caching, using a small pool of workers. It also returns the star count of the
+// list repository (0 when unknown or when fetching is disabled).
 func fetchProjectMeta(projects []*Project) (listStars int, err error) {
 	if os.Getenv("AWESOME_SKIP_FETCH") != "" {
 		log.Println("AWESOME_SKIP_FETCH set, skipping metadata fetch")
@@ -511,27 +528,73 @@ func fetchProjectMeta(projects []*Project) (listStars int, err error) {
 
 	token := os.Getenv("GITHUB_TOKEN")
 	client := &http.Client{Timeout: 10 * time.Second}
-	fetched := 0
+	githubExhausted.Store(false)
+
+	var fetched, failed atomic.Int64
 
 	self := &Project{Host: "github", Owner: "avelino", Repo: "awesome-go"}
-	if loadMeta(client, token, self, &fetched) && self.Meta != nil {
-		listStars = self.Meta.Stars
+	if ok, fromNetwork := loadMeta(client, token, self); ok {
+		if fromNetwork {
+			fetched.Add(1)
+		}
+		if self.Meta != nil {
+			listStars = self.Meta.Stars
+		}
 	}
 
+	// Projects that share a cache file are fetched once.
+	var keys []string
+	groups := make(map[string][]*Project)
 	for _, p := range projects {
-		loadMeta(client, token, p, &fetched)
+		k := cacheFilePath(p)
+		if _, seen := groups[k]; !seen {
+			keys = append(keys, k)
+		}
+		groups[k] = append(groups[k], p)
 	}
 
-	fmt.Printf("Fetched metadata for %d projects (%d from cache)\n", fetched, len(projects)-fetched)
+	jobs := make(chan []*Project)
+	var wg sync.WaitGroup
+	for i := 0; i < max(metaWorkers, 1); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for group := range jobs {
+				ok, fromNetwork := loadMeta(client, token, group[0])
+				if fromNetwork {
+					fetched.Add(1)
+				}
+				if !ok {
+					failed.Add(int64(len(group)))
+					continue
+				}
+				for _, p := range group[1:] {
+					p.Meta = group[0].Meta
+				}
+			}
+		}()
+	}
+	for _, k := range keys {
+		jobs <- groups[k]
+	}
+	close(jobs)
+	wg.Wait()
+
+	n := int(fetched.Load())
+	fmt.Printf("Fetched metadata for %d projects (%d from cache)\n", n, len(projects)-n)
+	if f := failed.Load(); f > 0 {
+		fmt.Printf("Metadata unavailable for %d projects\n", f)
+	}
 	return listStars, nil
 }
 
-// loadMeta fills p.Meta from the cache or the API. It reports whether p.Meta is set.
-func loadMeta(client *http.Client, token string, p *Project, fetched *int) bool {
+// loadMeta fills p.Meta from the cache or the API. It reports whether p.Meta is
+// set and whether it came from the network.
+func loadMeta(client *http.Client, token string, p *Project) (ok, fromNetwork bool) {
 	cached, err := readCachedMeta(p)
 	if err == nil && cached != nil {
 		p.Meta = cached
-		return true
+		return true, false
 	}
 
 	var meta *RepoMeta
@@ -541,19 +604,67 @@ func loadMeta(client *http.Client, token string, p *Project, fetched *int) bool 
 	case "gitlab":
 		meta = fetchGitLabMeta(client, p.URL)
 	}
-
-	if meta != nil {
-		meta.FetchedAt = time.Now().Format("2006-01-02")
-		p.Meta = meta
-		if err := writeCachedMeta(p, meta); err != nil {
-			log.Printf("warning: cache write failed for %s/%s: %v", p.Owner, p.Repo, err)
-		}
-		*fetched++
+	if meta == nil {
+		return false, false
 	}
 
-	time.Sleep(50 * time.Millisecond)
+	meta.FetchedAt = time.Now().Format("2006-01-02")
+	p.Meta = meta
+	if err := writeCachedMeta(p, meta); err != nil {
+		log.Printf("warning: cache write failed for %s/%s: %v", p.Owner, p.Repo, err)
+	}
+	return true, true
+}
 
-	return meta != nil
+// rateLimitWait reports whether resp is a rate limit answer and how long to wait.
+func rateLimitWait(resp *http.Response, attempt int) (wait time.Duration, limited bool) {
+	switch resp.StatusCode {
+	case http.StatusTooManyRequests:
+	case http.StatusForbidden:
+		if resp.Header.Get("Retry-After") == "" && resp.Header.Get("X-RateLimit-Remaining") != "0" {
+			return 0, false
+		}
+	default:
+		return 0, false
+	}
+
+	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
+		return time.Duration(s) * time.Second, true
+	}
+	if s, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+		return max(time.Until(time.Unix(s, 0)), 0), true
+	}
+	return time.Second << attempt, true
+}
+
+// doMetaRequest sends a GET and retries a few times when the API asks to slow down.
+// When the wait is longer than maxRateLimitWait it gives up and flags the quota
+// as exhausted for GitHub, so the build never hangs on an hourly limit.
+func doMetaRequest(client *http.Client, req *http.Request) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		wait, limited := rateLimitWait(resp, attempt)
+		if !limited {
+			return resp, nil
+		}
+		resp.Body.Close()
+
+		if wait > maxRateLimitWait {
+			if strings.HasPrefix(req.URL.String(), githubAPIBase) {
+				githubExhausted.Store(true)
+			}
+			log.Printf("rate limited by %s, reset in %s, skipping", req.URL.Host, wait.Round(time.Second))
+			return nil, fmt.Errorf("rate limited by %s", req.URL.Host)
+		}
+		if attempt >= metaMaxRetries {
+			return nil, fmt.Errorf("rate limited by %s after %d retries", req.URL.Host, attempt)
+		}
+		log.Printf("rate limited by %s, waiting %s", req.URL.Host, wait.Round(time.Millisecond))
+		time.Sleep(wait)
+	}
 }
 
 func cacheFilePath(p *Project) string {
@@ -597,7 +708,11 @@ func writeCachedMeta(p *Project, meta *RepoMeta) error {
 }
 
 func fetchGitHubMeta(client *http.Client, owner, repo, token string) *RepoMeta {
-	apiURL := fmt.Sprintf("https://api.github.com/repos/%s/%s", owner, repo)
+	if githubExhausted.Load() {
+		return nil
+	}
+
+	apiURL := fmt.Sprintf("%s/repos/%s/%s", githubAPIBase, owner, repo)
 	req, err := http.NewRequest("GET", apiURL, nil)
 	if err != nil {
 		return nil
@@ -608,7 +723,7 @@ func fetchGitHubMeta(client *http.Client, owner, repo, token string) *RepoMeta {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	resp, err := client.Do(req)
+	resp, err := doMetaRequest(client, req)
 	if err != nil {
 		return nil
 	}
@@ -676,8 +791,12 @@ func fetchGitLabMeta(client *http.Client, projectURL string) *RepoMeta {
 		path = path[:idx]
 	}
 
-	apiURL := fmt.Sprintf("https://gitlab.com/api/v4/projects/%s", url.PathEscape(path))
-	resp, err := client.Get(apiURL)
+	apiURL := fmt.Sprintf("%s/projects/%s", gitlabAPIBase, url.PathEscape(path))
+	req, err := http.NewRequest("GET", apiURL, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := doMetaRequest(client, req)
 	if err != nil {
 		return nil
 	}
