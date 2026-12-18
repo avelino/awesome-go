@@ -3,10 +3,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
-	"encoding/xml"
-	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -15,79 +14,31 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
-	texttemplate "text/template"
 	"time"
+	"unicode"
 
-	"github.com/avelino/awesome-go/pkg/markdown"
 	cp "github.com/otiai10/copy"
 
 	"github.com/PuerkitoBio/goquery"
-	"github.com/avelino/awesome-go/pkg/slug"
+
+	"github.com/avelino/awesome-go/pkg/catalog"
+	"github.com/avelino/awesome-go/pkg/geo"
+	"github.com/avelino/awesome-go/pkg/gitlog"
+	"github.com/avelino/awesome-go/pkg/markdown"
+	"github.com/avelino/awesome-go/pkg/seo"
 )
 
-// Link contains info about awesome url
-type Link struct {
-	Title       string
-	URL         string
-	Description string
-	ProjectSlug string // non-empty if project page exists → internal link
-}
-
-// ReferralURL adds the category page's referral parameters to an external link.
-func (l Link) ReferralURL() string {
-	u, err := url.Parse(l.URL)
-	if err != nil {
-		return l.URL
-	}
-	if u.RawQuery != "" {
-		u.RawQuery += "&"
-	}
-	u.RawQuery += "utm_campaign=awesomego&utm_medium=referral&utm_source=awesomego"
-	return u.String()
-}
-
-// Category describe link category
-type Category struct {
-	Title       string
-	Slug        string
-	Description string
-	Links       []Link
-}
-
-// RepoMeta holds metadata fetched from GitHub/GitLab API
-type RepoMeta struct {
-	Stars      int      `json:"stars"`
-	Forks      int      `json:"forks"`
-	License    string   `json:"license"`
-	Language   string   `json:"language"`
-	Topics     []string `json:"topics"`
-	LastPush   string   `json:"last_push"`
-	OpenIssues int      `json:"open_issues"`
-	Archived   bool     `json:"archived"`
-	FetchedAt  string   `json:"fetched_at"`
-}
-
-// Project represents an individual project page
-type Project struct {
-	Title         string
-	URL           string
-	Description   string
-	Slug          string
-	Host          string // "github" or "gitlab"
-	Owner         string
-	Repo          string
-	Meta          *RepoMeta
-	CategoryTitle string
-	CategorySlug  string
-	Related       []Link
-}
-
-// SitemapData holds data for sitemap generation
-type SitemapData struct {
-	Categories map[string]Category
-	Projects   []*Project
-}
+// The catalog types live in pkg/catalog; the aliases keep the generator and
+// its tests short.
+type (
+	Link     = catalog.Link
+	Category = catalog.Category
+	Project  = catalog.Project
+	RepoMeta = catalog.RepoMeta
+)
 
 // Source files
 const readmePath = "README.md"
@@ -99,38 +50,120 @@ var staticFiles = []string{
 }
 
 // Templates
-//go:embed tmpl/*.tmpl.html tmpl/*.tmpl.xml
+//
+//go:embed tmpl/*.tmpl.html
 var tplFs embed.FS
 
 // HTML pages are parsed with html/template so values taken from README.md are
 // escaped for the context (text, attribute, URL, script) they are written to.
-var tpl = template.Must(template.ParseFS(tplFs, "tmpl/*.tmpl.html"))
+var tpl = template.Must(template.New("site").Funcs(templateFuncs).ParseFS(tplFs, "tmpl/*.tmpl.html"))
 
-// The sitemap is kept out of the html/template set: html/template reads the XML
-// declaration as a bogus HTML comment and would not emit it as is, which makes
-// the file invalid XML. The `xml` func escapes every interpolated value.
-var sitemapTpl = texttemplate.Must(
-	texttemplate.New("sitemap.tmpl.xml").Funcs(texttemplate.FuncMap{
-		"now": func() string { return time.Now().Format("2006-01-02") },
-		"xml": escapeXML,
-	}).ParseFS(tplFs, "tmpl/sitemap.tmpl.xml"),
+var templateFuncs = template.FuncMap{
+	"lower":       strings.ToLower,
+	"monogram":    monogram,
+	"compact":     compact,
+	"isoDate":     isoDate,
+	"statusLabel": statusLabel,
+}
+
+// monogram is the upper-cased first letter of s, "?" when there is none.
+func monogram(s string) string {
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return string(unicode.ToUpper(r))
+		}
+	}
+	return "?"
+}
+
+// compact formats counts like 1234 as "1.2k".
+func compact(n int) string {
+	switch {
+	case n >= 1_000_000:
+		return trimZero(float64(n)/1_000_000) + "m"
+	case n >= 1000:
+		return trimZero(float64(n)/1000) + "k"
+	}
+	return strconv.Itoa(n)
+}
+
+func trimZero(f float64) string {
+	s := strconv.FormatFloat(f, 'f', 1, 64)
+	return strings.TrimSuffix(s, ".0")
+}
+
+func isoDate(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format("2006-01-02")
+}
+
+func statusLabel(status string) string {
+	switch status {
+	case catalog.StatusActive:
+		return "Active"
+	case catalog.StatusQuiet:
+		return "Quiet"
+	case catalog.StatusStale:
+		return "Stale"
+	case catalog.StatusArchived:
+		return "Archived"
+	}
+	return "Unknown"
+}
+
+// Page models handed to the templates.
+
+// Stats are the numbers shown on the home page.
+type Stats struct {
+	Packages   int
+	Categories int
+	ListStars  string // compact star count of the list repository, empty when unknown
+}
+
+// IndexPage is the data of the home page.
+type IndexPage struct {
+	JSONLD        any
+	Stats         Stats
+	TopCategories []*Category
+	Chips         []*Category
+	Featured      []Link
+	Recent        []*Project
+	Sponsors      template.HTML
+}
+
+// CategoryPage is the data of a category page.
+type CategoryPage struct {
+	*Category
+	ParentCat *Category
+	JSONLD    any
+}
+
+// ProjectPage is the data of a project page.
+type ProjectPage struct {
+	*Project
+	JSONLD any
+}
+
+// NewPage is the data of the recently added page.
+type NewPage struct {
+	Items []*Project
+}
+
+const (
+	featuredCount = 48
+	recentCount   = 30
+	recentOnHome  = 8
 )
 
-// escapeXML escapes s for use as XML character data.
-func escapeXML(s string) (string, error) {
-	var buf strings.Builder
-	if err := xml.EscapeText(&buf, []byte(s)); err != nil {
-		return "", err
-	}
-
-	return buf.String(), nil
-}
+// chipSlugs are the popular categories shown as chips on the home page.
+var chipSlugs = []string{"orm", "logging", "command-line", "testing", "messaging", "artificial-intelligence"}
 
 // Output files
 const outDir = "out/" // NOTE: trailing slash is required
 
 var outIndexFile = filepath.Join(outDir, "index.html")
-var outSitemapFile = filepath.Join(outDir, "sitemap.xml")
 
 func main() {
 	if err := buildStaticSite(); err != nil {
@@ -139,48 +172,61 @@ func main() {
 }
 
 func buildStaticSite() error {
+	now := time.Now()
+
 	if err := dropCreateDir(outDir); err != nil {
 		return fmt.Errorf("drop-create out dir: %w", err)
 	}
 
-	if err := renderIndex(readmePath, outIndexFile); err != nil {
+	doc, err := readmeDocument(readmePath)
+	if err != nil {
 		return fmt.Errorf("convert markdown to html: %w", err)
 	}
 
-	input, err := os.ReadFile(outIndexFile)
-	if err != nil {
-		return fmt.Errorf("read converted html: %w", err)
-	}
-
-	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(input))
-	if err != nil {
-		return fmt.Errorf("create goquery instance: %w", err)
-	}
-
-	categories, err := extractCategories(doc)
+	cat, err := catalog.Parse(doc)
 	if err != nil {
 		return fmt.Errorf("extract categories: %w", err)
 	}
+	fmt.Printf("Built %d categories, %d projects\n", len(cat.Categories), len(cat.Projects))
 
-	projects := buildProjects(categories)
-	if err := fetchProjectMeta(projects); err != nil {
+	listStars, err := fetchProjectMeta(cat.Projects)
+	if err != nil {
 		return fmt.Errorf("fetch project metadata: %w", err)
 	}
 
-	if err := renderCategories(categories); err != nil {
-		return fmt.Errorf("render categories: %w", err)
-	}
+	cat.Enrich(now)
+	gitlog.Apply(cat, gitlog.Load(context.Background(), ".", readmePath))
+	recent := gitlog.Recent(cat.Projects, recentCount)
 
-	if err := renderProjects(projects); err != nil {
-		return fmt.Errorf("render projects: %w", err)
+	steps := []struct {
+		name string
+		run  func() error
+	}{
+		{"index", func() error { return renderIndexPage(doc, cat, recent, listStars) }},
+		{"categories", func() error { return renderCategories(cat) }},
+		{"projects", func() error { return renderProjects(cat.Projects) }},
+		{"new page", func() error { return renderNewPage(recent) }},
+		{"compare page", renderComparePage},
+		{"sitemap", func() error { return writeOut("sitemap.xml", sitemapWriter(cat, now)) }},
+		{"redirects", func() error { return writeOut("_redirects", redirectsWriter(cat)) }},
+		{"llms.txt", func() error { return writeOut("llms.txt", func(w io.Writer) error { return geo.WriteLLMs(w, cat) }) }},
+		{"llms-full.txt", func() error {
+			return writeOut("llms-full.txt", func(w io.Writer) error { return geo.WriteLLMsFull(w, cat) })
+		}},
+		{"packages.json", func() error {
+			return writeOut("api/packages.json", func(w io.Writer) error { return geo.WritePackagesJSON(w, cat) })
+		}},
+		{"categories.json", func() error {
+			return writeOut("api/categories.json", func(w io.Writer) error { return geo.WriteCategoriesJSON(w, cat) })
+		}},
+		{"feed", func() error {
+			return writeOut("new/feed.xml", func(w io.Writer) error { return geo.WriteFeed(w, recent, now) })
+		}},
 	}
-
-	if err := rewriteLinksInIndex(doc, categories); err != nil {
-		return fmt.Errorf("rewrite links in index: %w", err)
-	}
-
-	if err := renderSitemap(categories, projects); err != nil {
-		return fmt.Errorf("render sitemap: %w", err)
+	for _, step := range steps {
+		if err := step.run(); err != nil {
+			return fmt.Errorf("render %s: %w", step.name, err)
+		}
 	}
 
 	for _, srcFilename := range staticFiles {
@@ -192,6 +238,27 @@ func buildStaticSite() error {
 	}
 
 	return nil
+}
+
+// readmeDocument renders the README to sanitized HTML and parses it.
+func readmeDocument(path string) (*goquery.Document, error) {
+	input, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	// body is already sanitized and typed as template.HTML by pkg/markdown.
+	body, err := markdown.ToHTML(input)
+	if err != nil {
+		return nil, err
+	}
+
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(string(body)))
+	if err != nil {
+		return nil, fmt.Errorf("create goquery instance: %w", err)
+	}
+
+	return doc, nil
 }
 
 // dropCreateDir drop and create output directory
@@ -227,389 +294,263 @@ func mkdirAll(path string) error {
 	return nil
 }
 
-func renderCategories(categories map[string]Category) error {
-	for _, category := range categories {
-		categoryDir := filepath.Join(outDir, category.Slug)
-		if err := mkdirAll(categoryDir); err != nil {
-			return fmt.Errorf("create category dir `%s`: %w", categoryDir, err)
-		}
-
-		// FIXME: embed templates
-		categoryIndexFilename := filepath.Join(categoryDir, "index.html")
-		fmt.Printf("Write category Index file: %s\n", categoryIndexFilename)
-
-		html, err := renderCategory(category)
-		if err != nil {
-			return fmt.Errorf("render category `%s`: %w", categoryDir, err)
-		}
-
-		if err := os.WriteFile(categoryIndexFilename, []byte(html), 0644); err != nil {
-			return fmt.Errorf("write category file `%s`: %w", categoryDir, err)
-		}
+// writeFile creates path (and its directory), runs write and closes the file.
+func writeFile(path string, write func(io.Writer) error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return fmt.Errorf("create dir for `%s`: %w", path, err)
 	}
 
-	return nil
-}
-
-// renderCategory renders the category page and normalizes it through goquery.
-func renderCategory(category Category) (string, error) {
-	buf := bytes.NewBuffer(nil)
-	if err := tpl.Lookup("category-index.tmpl.html").Execute(buf, category); err != nil {
-		return "", err
-	}
-
-	// Sanitize HTML. This is not necessary, but allows to have content
-	// of all html files in same style.
-	doc, err := goquery.NewDocumentFromReader(buf)
+	f, err := os.Create(path)
 	if err != nil {
-		return "", fmt.Errorf("create goquery instance: %w", err)
+		return fmt.Errorf("create file `%s`: %w", path, err)
 	}
 
-	html, err := doc.Html()
-	if err != nil {
-		return "", fmt.Errorf("render goquery html: %w", err)
-	}
-
-	return html, nil
-}
-
-func renderSitemap(categories map[string]Category, projects []*Project) error {
-	f, err := os.Create(outSitemapFile)
-	if err != nil {
-		return fmt.Errorf("create sitemap file `%s`: %w", outSitemapFile, err)
-	}
-
-	fmt.Printf("Render Sitemap to: %s\n", outSitemapFile)
-
-	renderErr := writeSitemap(f, categories, projects)
+	writeErr := write(f)
 	closeErr := f.Close()
-	if renderErr != nil {
-		return fmt.Errorf("render sitemap: %w", renderErr)
+	if writeErr != nil {
+		return fmt.Errorf("write `%s`: %w", path, writeErr)
 	}
 	if closeErr != nil {
-		return fmt.Errorf("close sitemap file `%s`: %w", outSitemapFile, closeErr)
+		return fmt.Errorf("close `%s`: %w", path, closeErr)
 	}
 
 	return nil
 }
 
-// writeSitemap renders the sitemap template to w.
-func writeSitemap(w io.Writer, categories map[string]Category, projects []*Project) error {
-	data := SitemapData{
-		Categories: categories,
-		Projects:   projects,
-	}
-
-	return sitemapTpl.Execute(w, data)
+// writeOut writes a file below outDir.
+func writeOut(rel string, write func(io.Writer) error) error {
+	path := filepath.Join(outDir, filepath.FromSlash(rel))
+	fmt.Printf("Write file: %s\n", path)
+	return writeFile(path, write)
 }
 
-func extractCategories(doc *goquery.Document) (map[string]Category, error) {
-	categories := make(map[string]Category)
-	var rootErr error
-
-	contentsHeading := doc.Find("body #contents")
-	// Support both direct <ul> sibling and <ul> wrapped in <details>
-	contentsList := contentsHeading.NextFiltered("ul")
-	if contentsList.Length() == 0 {
-		contentsList = contentsHeading.NextFiltered("details").Find("ul").First()
-	}
-
-	contentsList.
-		Find("ul").
-		EachWithBreak(func(_ int, selUl *goquery.Selection) bool {
-			if rootErr != nil {
-				return false
-			}
-
-			selUl.
-				Find("li a").
-				EachWithBreak(func(_ int, s *goquery.Selection) bool {
-					selector, exists := s.Attr("href")
-					if !exists {
-						return true
-					}
-
-					category, err := extractCategory(doc, selector)
-					if err != nil {
-						// Skip entries without links (e.g. #contents, #awesome-go)
-						return true
-					}
-
-					categories[selector] = *category
-
-					return true
-				})
-
-			return true
-		})
-
-	if rootErr != nil {
-		return nil, fmt.Errorf("extract categories: %w", rootErr)
-	}
-
-	return categories, nil
+func execTemplate(w io.Writer, name string, data any) error {
+	return tpl.ExecuteTemplate(w, name, data)
 }
 
-func extractCategory(doc *goquery.Document, selector string) (*Category, error) {
-	var category Category
-	var err error
+// renderIndexPage writes the home page.
+func renderIndexPage(doc *goquery.Document, cat *catalog.Catalog, recent []*Project, listStars int) error {
+	return writeFile(outIndexFile, func(w io.Writer) error {
+		return renderIndex(w, buildIndexPage(doc, cat, recent, listStars))
+	})
+}
 
-	doc.Find(selector).EachWithBreak(func(_ int, selCatHeader *goquery.Selection) bool {
-		selDescr := selCatHeader.NextFiltered("p")
-		// FIXME: bug. this would select links from all neighboring
-		// sub-categories until the next category. To prevent this we should
-		// find only first ul
-		ul := selCatHeader.NextFilteredUntil("ul", "h2")
+func renderIndex(w io.Writer, page IndexPage) error {
+	return execTemplate(w, "index.tmpl.html", page)
+}
 
-		var links []Link
-		ul.Find("li").Each(func(_ int, selLi *goquery.Selection) {
-			selLink := selLi.Find("a").First()
-			url, _ := selLink.Attr("href")
-			link := Link{
-				Title: selLink.Text(),
-				// FIXME(kazhuravlev): Title contains only title but
-				// 	description contains Title + description
-				Description: selLi.Text(),
-				URL:         url,
-			}
-			links = append(links, link)
-		})
+func buildIndexPage(doc *goquery.Document, cat *catalog.Catalog, recent []*Project, listStars int) IndexPage {
+	top := cat.TopLevel()
 
-		// FIXME: In this case we would have an empty category in main index.html with link to 404 page.
-		if len(links) == 0 {
-			err = errors.New("category does not contain links")
+	page := IndexPage{
+		JSONLD: seo.HomeJSONLD(top),
+		Stats: Stats{
+			Packages:   len(cat.Projects),
+			Categories: len(cat.Categories),
+		},
+		TopCategories: top,
+		Featured:      featured(cat.Projects, featuredCount),
+		Sponsors:      sponsorsHTML(doc),
+	}
+	if listStars > 0 {
+		page.Stats.ListStars = compact(listStars)
+	}
+	for _, slug := range chipSlugs {
+		if c := cat.BySlug[slug]; c != nil {
+			page.Chips = append(page.Chips, c)
+		}
+	}
+	page.Recent = recent[:min(recentOnHome, len(recent))]
+
+	return page
+}
+
+// featured returns the n most starred projects as list entries. Projects
+// without metadata keep their README order.
+func featured(projects []*Project, n int) []Link {
+	sorted := append([]*Project(nil), projects...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Stars() > sorted[j].Stars() })
+
+	links := make([]Link, 0, n)
+	for _, p := range sorted[:min(n, len(sorted))] {
+		links = append(links, p.Link())
+	}
+
+	return links
+}
+
+// sponsorsHTML returns the README preamble (badges, sponsors, contributing
+// notes) that sits before the table of contents. The HTML is already
+// sanitized by pkg/markdown.
+func sponsorsHTML(doc *goquery.Document) template.HTML {
+	var buf bytes.Buffer
+
+	doc.Find("body").Children().EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		if s.Is("#contents") {
 			return false
 		}
-
-		category = Category{
-			Slug:        slug.Generate(selCatHeader.Text()),
-			Title:       selCatHeader.Text(),
-			Description: selDescr.Text(),
-			Links:       links,
+		// The title and the right-aligned logo are replaced by the site header.
+		if s.Is("h1") || s.Find(`img[alt="awesome-go"]`).Length() > 0 {
+			return true
 		}
-
+		if html, err := goquery.OuterHtml(s); err == nil {
+			buf.WriteString(html)
+			buf.WriteByte('\n')
+		}
 		return true
 	})
 
-	if err != nil {
-		return nil, fmt.Errorf("build a category: %w", err)
-	}
-
-	return &category, nil
+	return template.HTML(buf.String())
 }
 
-func rewriteLinksInIndex(doc *goquery.Document, categories map[string]Category) error {
-	var iterErr error
-	doc.
-		Find("body #content ul li ul li a").
-		EachWithBreak(func(_ int, s *goquery.Selection) bool {
-			href, hrefExists := s.Attr("href")
-			if !hrefExists {
-				// FIXME: looks like is an error. Tag `a` in our case always
-				//   	  should have `href` attr.
-				return true
-			}
+func renderCategories(cat *catalog.Catalog) error {
+	for _, category := range cat.Categories {
+		page := CategoryPage{
+			Category:  category,
+			ParentCat: cat.BySlug[category.Parent],
+		}
+		page.JSONLD = seo.CategoryJSONLD(category, page.ParentCat)
 
-			// do not replace links if no page has been created for it
-			_, catExists := categories[href]
-			if !catExists {
-				return true
-			}
-
-			linkURL, err := url.Parse(href)
-			if err != nil {
-				iterErr = err
-				return false
-			}
-
-			if linkURL.Fragment != "" && linkURL.Fragment != "contents" {
-				s.SetAttr("href", linkURL.Fragment)
-			}
-
-			return true
+		path := filepath.Join(outDir, category.Slug, "index.html")
+		fmt.Printf("Write category Index file: %s\n", path)
+		err := writeFile(path, func(w io.Writer) error {
+			return execTemplate(w, "category-index.tmpl.html", page)
 		})
-
-	if iterErr != nil {
-		return iterErr
-	}
-
-	fmt.Printf("Rewrite links in Index file: %s\n", outIndexFile)
-	resultHTML, err := doc.Html()
-	if err != nil {
-		return fmt.Errorf("render html: %w", err)
-	}
-
-	if err := os.WriteFile(outIndexFile, []byte(resultHTML), 0644); err != nil {
-		return fmt.Errorf("rewrite index file: %w", err)
+		if err != nil {
+			return fmt.Errorf("category `%s`: %w", category.Slug, err)
+		}
 	}
 
 	return nil
 }
 
-// renderIndex generate site html (index.html) from markdown file
-func renderIndex(srcFilename, outFilename string) error {
-	input, err := os.ReadFile(srcFilename)
-	if err != nil {
-		return err
+// renderCategory renders a standalone category page without a parent.
+func renderCategory(category Category) (string, error) {
+	page := CategoryPage{Category: &category, JSONLD: seo.CategoryJSONLD(&category, nil)}
+
+	var buf bytes.Buffer
+	if err := execTemplate(&buf, "category-index.tmpl.html", page); err != nil {
+		return "", err
 	}
 
-	// body is already sanitized and typed as template.HTML by pkg/markdown.
-	body, err := markdown.ToHTML(input)
-	if err != nil {
-		return err
-	}
-
-	f, err := os.Create(outFilename)
-	if err != nil {
-		return err
-	}
-
-	fmt.Printf("Write Index file: %s\n", outIndexFile)
-	data := map[string]interface{}{
-		"Body": body,
-	}
-	if err := tpl.Lookup("index.tmpl.html").Execute(f, data); err != nil {
-		return err
-	}
-
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close index file: %w", err)
-	}
-
-	return nil
+	return buf.String(), nil
 }
 
-// parseRepoURL extracts host, owner, and repo from a GitHub or GitLab URL.
-// For GitLab, owner is the full namespace (e.g. "group/subgroup") so that
-// projects in different subgroups do not collide.
+// extractCategory reads one heading of the README, see catalog.ExtractCategory.
+func extractCategory(doc *goquery.Document, selector string) (*Category, error) {
+	return catalog.ExtractCategory(doc, selector)
+}
+
+// parseRepoURL extracts host, owner and repo from a GitHub or GitLab URL.
 func parseRepoURL(rawURL string) (host, owner, repo string, ok bool) {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return "", "", "", false
-	}
-
-	path := strings.Trim(u.Path, "/")
-
-	switch u.Hostname() {
-	case "github.com":
-		parts := strings.Split(path, "/")
-		if len(parts) < 2 {
-			return "", "", "", false
-		}
-		return "github", parts[0], parts[1], true
-	case "gitlab.com":
-		// Remove tree/branch paths (e.g., /-/tree/main/...)
-		if idx := strings.Index(path, "/-/"); idx != -1 {
-			path = path[:idx]
-		}
-		parts := strings.Split(path, "/")
-		if len(parts) < 2 {
-			return "", "", "", false
-		}
-		return "gitlab", strings.Join(parts[:len(parts)-1], "/"), parts[len(parts)-1], true
-	}
-
-	return "", "", "", false
+	return catalog.ParseRepoURL(rawURL)
 }
 
-// buildProjects creates Project structs from category links and sets internal link slugs
-func buildProjects(categories map[string]Category) []*Project {
-	var projects []*Project
-
-	for key, cat := range categories {
-		for i, link := range cat.Links {
-			host, owner, repo, ok := parseRepoURL(link.URL)
-			if !ok {
-				continue
-			}
-
-			projectSlug := slug.Generate(repo + "-" + owner + "-" + host)
-			cat.Links[i].ProjectSlug = projectSlug
-
-			p := &Project{
-				Title:         link.Title,
-				URL:           link.URL,
-				Description:   link.Description,
-				Slug:          projectSlug,
-				Host:          host,
-				Owner:         owner,
-				Repo:          repo,
-				CategoryTitle: cat.Title,
-				CategorySlug:  cat.Slug,
-			}
-			projects = append(projects, p)
-		}
-		categories[key] = cat
-	}
-
-	// Populate Related: group by category, pick up to 10 siblings
-	byCat := make(map[string][]*Project)
-	for _, p := range projects {
-		byCat[p.CategorySlug] = append(byCat[p.CategorySlug], p)
-	}
-	for _, p := range projects {
-		var related []Link
-		for _, s := range byCat[p.CategorySlug] {
-			if s.Slug == p.Slug {
-				continue
-			}
-			related = append(related, Link{
-				Title:       s.Title,
-				URL:         s.URL,
-				Description: s.Description,
-				ProjectSlug: s.Slug,
-			})
-			if len(related) >= 10 {
-				break
-			}
-		}
-		p.Related = related
-	}
-
-	fmt.Printf("Built %d project pages\n", len(projects))
-	return projects
+// renderProject renders the project page to w.
+func renderProject(w io.Writer, p *Project) error {
+	return execTemplate(w, "project.tmpl.html", ProjectPage{Project: p, JSONLD: seo.ProjectJSONLD(p)})
 }
 
-// fetchProjectMeta fetches metadata from GitHub/GitLab APIs with file-per-repo caching
-func fetchProjectMeta(projects []*Project) error {
+func renderProjects(projects []*Project) error {
+	for _, p := range projects {
+		path := filepath.Join(outDir, p.CategorySlug, p.Slug, "index.html")
+		err := writeFile(path, func(w io.Writer) error { return renderProject(w, p) })
+		if err != nil {
+			return fmt.Errorf("project %s: %w", p.Slug, err)
+		}
+	}
+
+	fmt.Printf("Rendered %d project pages\n", len(projects))
+	return nil
+}
+
+func renderNewPage(recent []*Project) error {
+	return writeOut("new/index.html", func(w io.Writer) error {
+		return execTemplate(w, "new.tmpl.html", NewPage{Items: recent})
+	})
+}
+
+func renderComparePage() error {
+	return writeOut("compare/index.html", func(w io.Writer) error {
+		return execTemplate(w, "compare.tmpl.html", nil)
+	})
+}
+
+// writeSitemap writes the sitemap with one entry per canonical URL.
+func writeSitemap(w io.Writer, cat *catalog.Catalog, now time.Time) error {
+	return seo.WriteSitemap(w, seo.SitemapURLs(cat, now))
+}
+
+func sitemapWriter(cat *catalog.Catalog, now time.Time) func(io.Writer) error {
+	return func(w io.Writer) error { return writeSitemap(w, cat, now) }
+}
+
+// redirectsWriter writes the Netlify rules. Rejected entries are logged, the
+// valid ones are still written.
+func redirectsWriter(cat *catalog.Catalog) func(io.Writer) error {
+	return func(w io.Writer) error {
+		err := seo.WriteRedirects(w, cat.Redirects)
+		if err != nil {
+			log.Printf("warning: redirects: %v", err)
+		}
+		return nil
+	}
+}
+
+// fetchProjectMeta fetches metadata from GitHub/GitLab APIs with file-per-repo
+// caching. It also returns the star count of the list repository (0 when
+// unknown or when fetching is disabled).
+func fetchProjectMeta(projects []*Project) (listStars int, err error) {
 	if os.Getenv("AWESOME_SKIP_FETCH") != "" {
 		log.Println("AWESOME_SKIP_FETCH set, skipping metadata fetch")
-		return nil
+		return 0, nil
 	}
 
 	token := os.Getenv("GITHUB_TOKEN")
 	client := &http.Client{Timeout: 10 * time.Second}
 	fetched := 0
 
+	self := &Project{Host: "github", Owner: "avelino", Repo: "awesome-go"}
+	if loadMeta(client, token, self, &fetched) && self.Meta != nil {
+		listStars = self.Meta.Stars
+	}
+
 	for _, p := range projects {
-		cached, err := readCachedMeta(p)
-		if err == nil && cached != nil {
-			p.Meta = cached
-			continue
-		}
-
-		var meta *RepoMeta
-		switch p.Host {
-		case "github":
-			meta = fetchGitHubMeta(client, p.Owner, p.Repo, token)
-		case "gitlab":
-			meta = fetchGitLabMeta(client, p.URL)
-		}
-
-		if meta != nil {
-			meta.FetchedAt = time.Now().Format("2006-01-02")
-			p.Meta = meta
-			if err := writeCachedMeta(p, meta); err != nil {
-				log.Printf("warning: cache write failed for %s/%s: %v", p.Owner, p.Repo, err)
-			}
-			fetched++
-		}
-
-		time.Sleep(50 * time.Millisecond)
+		loadMeta(client, token, p, &fetched)
 	}
 
 	fmt.Printf("Fetched metadata for %d projects (%d from cache)\n", fetched, len(projects)-fetched)
-	return nil
+	return listStars, nil
+}
+
+// loadMeta fills p.Meta from the cache or the API. It reports whether p.Meta is set.
+func loadMeta(client *http.Client, token string, p *Project, fetched *int) bool {
+	cached, err := readCachedMeta(p)
+	if err == nil && cached != nil {
+		p.Meta = cached
+		return true
+	}
+
+	var meta *RepoMeta
+	switch p.Host {
+	case "github":
+		meta = fetchGitHubMeta(client, p.Owner, p.Repo, token)
+	case "gitlab":
+		meta = fetchGitLabMeta(client, p.URL)
+	}
+
+	if meta != nil {
+		meta.FetchedAt = time.Now().Format("2006-01-02")
+		p.Meta = meta
+		if err := writeCachedMeta(p, meta); err != nil {
+			log.Printf("warning: cache write failed for %s/%s: %v", p.Owner, p.Repo, err)
+		}
+		*fetched++
+	}
+
+	time.Sleep(50 * time.Millisecond)
+
+	return meta != nil
 }
 
 func cacheFilePath(p *Project) string {
@@ -749,9 +690,9 @@ func fetchGitLabMeta(client *http.Client, projectURL string) *RepoMeta {
 	}
 
 	var glProject struct {
-		StarCount       int `json:"star_count"`
-		ForksCount      int `json:"forks_count"`
-		License         *struct {
+		StarCount  int `json:"star_count"`
+		ForksCount int `json:"forks_count"`
+		License    *struct {
 			Key string `json:"key"`
 		} `json:"license"`
 		Topics          []string `json:"topics"`
@@ -786,37 +727,4 @@ func fetchGitLabMeta(client *http.Client, projectURL string) *RepoMeta {
 		OpenIssues: glProject.OpenIssuesCount,
 		Archived:   glProject.Archived,
 	}
-}
-
-// renderProject renders the project page to w.
-func renderProject(w io.Writer, p *Project) error {
-	return tpl.Lookup("project.tmpl.html").Execute(w, p)
-}
-
-func renderProjects(projects []*Project) error {
-	for _, p := range projects {
-		projectDir := filepath.Join(outDir, p.CategorySlug, p.Slug)
-		if err := mkdirAll(projectDir); err != nil {
-			return fmt.Errorf("create project dir %s: %w", projectDir, err)
-		}
-
-		projectFile := filepath.Join(projectDir, "index.html")
-
-		f, err := os.Create(projectFile)
-		if err != nil {
-			return fmt.Errorf("create project file %s: %w", projectFile, err)
-		}
-
-		renderErr := renderProject(f, p)
-		closeErr := f.Close()
-		if renderErr != nil {
-			return fmt.Errorf("render project %s: %w", p.Slug, renderErr)
-		}
-		if closeErr != nil {
-			return fmt.Errorf("close project file %s: %w", projectFile, closeErr)
-		}
-	}
-
-	fmt.Printf("Rendered %d project pages\n", len(projects))
-	return nil
 }

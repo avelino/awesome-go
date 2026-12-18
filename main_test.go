@@ -5,15 +5,20 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
-	"github.com/avelino/awesome-go/pkg/markdown"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
+
+	"github.com/avelino/awesome-go/pkg/catalog"
+	"github.com/avelino/awesome-go/pkg/geo"
+	"github.com/avelino/awesome-go/pkg/markdown"
 )
 
 var (
@@ -105,10 +110,29 @@ func TestSeparator(t *testing.T) {
 }
 
 func TestRenderIndex(t *testing.T) {
-	requireNoErr(t, mkdirAll(outDir), "output dir should exists")
+	doc := goqueryFromReadme(t)
+	cat, err := catalog.Parse(doc)
+	requireNoErr(t, err, "catalog should be parsed")
 
-	err := renderIndex(readmePath, outIndexFile)
-	requireNoErr(t, err, "html should be rendered")
+	var buf bytes.Buffer
+	requireNoErr(t, renderIndex(&buf, buildIndexPage(doc, cat, nil, 1500)), "html should be rendered")
+
+	page := docFromString(t, buf.String())
+	if n := page.Find("h1").Length(); n != 1 {
+		t.Errorf("expected one h1, got %d", n)
+	}
+	if page.Find("#package-grid li.card").Length() == 0 {
+		t.Error("home page has no package cards")
+	}
+	if page.Find(`script[src="/assets/app.js"][defer]`).Length() != 1 {
+		t.Error("home page must load /assets/app.js once, deferred")
+	}
+	if strings.Contains(buf.String(), "fonts.googleapis.com") {
+		t.Error("home page must not load Google Fonts")
+	}
+	if !strings.Contains(page.Find("body").Text(), "1.5k") {
+		t.Error("list stars are missing from the stats")
+	}
 }
 
 func testList(t *testing.T, list *goquery.Selection) {
@@ -151,7 +175,7 @@ func hostileCategory() Category {
 		Description: hostileDescription,
 		Links: []Link{
 			{Title: hostileTitle, URL: hostileURL, Description: hostileDescription},
-			{Title: "ok", URL: "https://example.com/x", Description: "ok - fine.", ProjectSlug: "ok-x-github"},
+			{Title: "ok", URL: "https://example.com/x", Description: "ok - fine.", ProjectSlug: "ok-x-github", ProjectCategorySlug: "evil-category"},
 		},
 	}
 }
@@ -210,9 +234,13 @@ func assertNoLiveMarkup(t *testing.T, html string) {
 		t.Errorf("rendered page contains a raw injected <script> tag")
 	}
 
-	// Only the JSON-LD block, the gtag loader and the gtag inline snippet are expected.
-	if n := doc.Find("script").Length(); n != 3 {
-		t.Errorf("expected exactly 3 script elements, got %d", n)
+	// Only the JSON-LD block, the gtag loader, the gtag inline snippet and the
+	// deferred site script are expected.
+	if n := doc.Find("script").Length(); n != 4 {
+		t.Errorf("expected exactly 4 script elements, got %d", n)
+	}
+	if doc.Find(`script[src="/assets/app.js"][defer]`).Length() != 1 {
+		t.Errorf("expected one deferred /assets/app.js script")
 	}
 	doc.Find("script").Each(func(_ int, s *goquery.Selection) {
 		if typ, _ := s.Attr("type"); typ == "application/ld+json" {
@@ -221,6 +249,9 @@ func assertNoLiveMarkup(t *testing.T, html string) {
 				t.Errorf("raw < inside JSON-LD block: %q", s.Text())
 			}
 			return
+		}
+		if src, _ := s.Attr("src"); src != "" && src != "/assets/app.js" && !strings.HasPrefix(src, "https://www.googletagmanager.com/") {
+			t.Errorf("unexpected script source %q", src)
 		}
 		if strings.Contains(s.Text(), "alert(") {
 			t.Errorf("injected code reached a script element: %q", s.Text())
@@ -282,11 +313,27 @@ func ldJSON(t *testing.T, html string) map[string]any {
 	return data
 }
 
-func breadcrumbNames(t *testing.T, data map[string]any) []string {
+// ldNode returns the JSON-LD node of the given @type, looking at the root and
+// at its @graph.
+func ldNode(t *testing.T, data map[string]any, typ string) map[string]any {
 	t.Helper()
 
-	crumb, _ := data["breadcrumb"].(map[string]any)
-	items, _ := crumb["itemListElement"].([]any)
+	if data["@type"] == typ {
+		return data
+	}
+	graph, _ := data["@graph"].([]any)
+	for _, n := range graph {
+		if m, _ := n.(map[string]any); m["@type"] == typ {
+			return m
+		}
+	}
+
+	t.Fatalf("no JSON-LD node of type %s in %v", typ, data)
+	return nil
+}
+
+func breadcrumbNames(t *testing.T, items []any) []string {
+	t.Helper()
 
 	var names []string
 	for _, it := range items {
@@ -310,12 +357,16 @@ func TestProjectJSONLDRoundTrips(t *testing.T) {
 	p := hostileProject()
 	p.URL = `https://example.com/a?x=1&y="2"`
 	data := ldJSON(t, renderedProject(t, p))
+	code := ldNode(t, data, "SoftwareSourceCode")
 
-	assertEqual(t, "name", data["name"].(string), hostileTitle)
-	assertEqual(t, "description", data["description"].(string), hostileDescription)
-	assertEqual(t, "codeRepository", data["codeRepository"].(string), p.URL)
+	assertEqual(t, "name", code["name"].(string), hostileTitle)
+	assertEqual(t, "description", code["description"].(string), hostileDescription)
+	assertEqual(t, "codeRepository", code["codeRepository"].(string), p.URL)
+	assertEqual(t, "programmingLanguage", code["programmingLanguage"].(string), "Go")
 
-	names := breadcrumbNames(t, data)
+	crumb := ldNode(t, data, "BreadcrumbList")
+	items, _ := crumb["itemListElement"].([]any)
+	names := breadcrumbNames(t, items)
 	if len(names) != 3 {
 		t.Fatalf("expected 3 breadcrumb items, got %v", names)
 	}
@@ -325,38 +376,226 @@ func TestProjectJSONLDRoundTrips(t *testing.T) {
 
 func TestProjectJSONLDWithMetaIsValid(t *testing.T) {
 	p := hostileProject()
-	p.Meta = &RepoMeta{Stars: 42}
-	data := ldJSON(t, renderedProject(t, p))
+	p.Meta = &RepoMeta{Stars: 42, License: "MIT", LastPush: "2026-01-02"}
+	html := renderedProject(t, p)
+	data := ldJSON(t, html)
+	code := ldNode(t, data, "SoftwareSourceCode")
 
-	rating, _ := data["aggregateRating"].(map[string]any)
-	if rating["ratingCount"] != float64(42) {
-		t.Errorf("ratingCount: got %v, want 42", rating["ratingCount"])
+	counter, _ := code["interactionStatistic"].(map[string]any)
+	if counter["@type"] != "InteractionCounter" || counter["userInteractionCount"] != float64(42) {
+		t.Errorf("interactionStatistic: got %v, want an InteractionCounter with 42", counter)
+	}
+	assertEqual(t, "license", code["license"].(string), "MIT")
+	assertEqual(t, "dateModified", code["dateModified"].(string), "2026-01-02")
+
+	if strings.Contains(html, "aggregateRating") {
+		t.Error("project page must not carry an AggregateRating")
 	}
 }
 
 func TestCategoryJSONLDRoundTrips(t *testing.T) {
 	data := ldJSON(t, renderedCategory(t, hostileCategory()))
+	if data["@type"] != "CollectionPage" {
+		t.Fatalf("@type = %v, want CollectionPage", data["@type"])
+	}
 
 	assertEqual(t, "name", data["name"].(string), hostileTitle+" - Awesome Go")
 	assertEqual(t, "description", data["description"].(string), hostileDescription)
 
-	names := breadcrumbNames(t, data)
+	crumb, _ := data["breadcrumb"].(map[string]any)
+	names := breadcrumbNames(t, crumb["itemListElement"].([]any))
 	if len(names) != 2 {
 		t.Fatalf("expected 2 breadcrumb items, got %v", names)
 	}
 	assertEqual(t, "breadcrumb category", names[1], hostileTitle)
+
+	list, _ := data["mainEntity"].(map[string]any)
+	if list["@type"] != "ItemList" {
+		t.Errorf("mainEntity = %v, want an ItemList", list)
+	}
+}
+
+func TestHomeJSONLD(t *testing.T) {
+	doc := goqueryFromReadme(t)
+	cat, err := catalog.Parse(doc)
+	requireNoErr(t, err, "catalog should be parsed")
+
+	var buf bytes.Buffer
+	requireNoErr(t, renderIndex(&buf, buildIndexPage(doc, cat, nil, 0)), "home should be rendered")
+	data := ldJSON(t, buf.String())
+
+	site := ldNode(t, data, "WebSite")
+	action, _ := site["potentialAction"].(map[string]any)
+	assertEqual(t, "search target", action["target"].(string), "https://awesome-go.com/?q={search_term_string}")
+
+	list := ldNode(t, data, "ItemList")
+	if items, _ := list["itemListElement"].([]any); len(items) != len(cat.TopLevel()) {
+		t.Errorf("ItemList has %d items, want %d", len(items), len(cat.TopLevel()))
+	}
+}
+
+// fixtureCatalog parses a small README with an h2 parent, its own links, an
+// h3 and an h4 child, and a project listed under two old pages.
+func fixtureCatalog(t *testing.T) *catalog.Catalog {
+	t.Helper()
+
+	doc := docFromString(t, `<h2 id="contents">Contents</h2>
+<details><summary>Expand contents</summary><ul>
+<li><a href="#awesome-go">Awesome Go</a><ul>
+<li><a href="#contents">Contents</a></li>
+<li><a href="#database">Database</a><ul>
+<li><a href="#caches">Caches</a></li>
+<li><a href="#drivers">Drivers</a><ul><li><a href="#sql">SQL</a></li></ul></li>
+</ul></li>
+</ul></li></ul></details>
+<h2 id="database">Database</h2>
+<ul>
+<li><a href="https://github.com/own/parent-lib">parent-lib</a> - Lives directly under the parent.</li>
+</ul>
+<h3 id="caches">Caches</h3>
+<p>Expiring stores.</p>
+<ul>
+<li><a href="https://github.com/a/cache">cache</a> - A cache.</li>
+<li><a href="https://example.com/doc">doc</a> - Not a forge project.</li>
+</ul>
+<h3 id="drivers">Drivers</h3>
+<ul>
+<li><a href="https://github.com/a/driver">driver</a> - A driver.</li>
+</ul>
+<h4 id="sql">SQL</h4>
+<ul>
+<li><a href="https://github.com/a/sqlx">sqlx</a> - A SQL helper.</li>
+</ul>`)
+
+	cat, err := catalog.Parse(doc)
+	requireNoErr(t, err, "catalog should be parsed")
+
+	return cat
+}
+
+func TestExtractCategoryDoesNotAbsorbSubcategories(t *testing.T) {
+	cat := fixtureCatalog(t)
+
+	want := map[string][]string{
+		"database": {"parent-lib"},
+		"caches":   {"cache", "doc"},
+		"drivers":  {"driver"},
+		"sql":      {"sqlx"},
+	}
+	for slug, titles := range want {
+		c := cat.BySlug[slug]
+		if c == nil {
+			t.Fatalf("category %q is missing", slug)
+		}
+		var got []string
+		for _, l := range c.Links {
+			got = append(got, l.Title)
+		}
+		assertEqual(t, slug+" links", strings.Join(got, ","), strings.Join(titles, ","))
+	}
+
+	assertEqual(t, "caches parent", cat.BySlug["caches"].Parent, "database")
+	assertEqual(t, "sql parent", cat.BySlug["sql"].Parent, "drivers")
+	if n := len(cat.BySlug["database"].Children); n != 2 {
+		t.Errorf("database has %d children, want 2", n)
+	}
+	if got := cat.BySlug["database"].Total(); got != 5 {
+		t.Errorf("database total = %d, want 5", got)
+	}
+}
+
+func TestParentWithoutOwnLinksHasPage(t *testing.T) {
+	doc := docFromString(t, `<h2 id="contents">Contents</h2>
+<details><ul><li><a href="#database">Database</a><ul><li><a href="#caches">Caches</a></li></ul></li></ul></details>
+<h2 id="database">Database</h2>
+<h3 id="caches">Caches</h3>
+<ul><li><a href="https://github.com/a/cache">cache</a> - A cache.</li></ul>`)
+
+	cat, err := catalog.Parse(doc)
+	requireNoErr(t, err, "catalog should be parsed")
+
+	parent := cat.BySlug["database"]
+	if parent == nil || len(parent.Links) != 0 || len(parent.Children) != 1 {
+		t.Fatalf("database should be a parent without links, got %+v", parent)
+	}
+
+	html := renderedCategory(t, *parent)
+	if !strings.Contains(html, `href="/caches/"`) {
+		t.Error("parent page does not link to its subcategory")
+	}
+}
+
+func TestBuildSiteFromReadme(t *testing.T) {
+	cat, err := catalog.Parse(goqueryFromReadme(t))
+	requireNoErr(t, err, "catalog should be parsed")
+
+	database := cat.BySlug["database"]
+	if database == nil || len(database.Children) == 0 {
+		t.Fatal("database should be a parent category")
+	}
+	if len(database.Links) != 0 {
+		t.Errorf("database lists %d own links, want 0", len(database.Links))
+	}
+
+	caches := cat.BySlug["caches"]
+	if caches == nil || caches.Parent != "database" || len(caches.Links) == 0 {
+		t.Fatalf("caches should be a standalone subcategory with links, got %+v", caches)
+	}
+
+	seen := make(map[string]bool)
+	for _, p := range cat.Projects {
+		if seen[p.Path()] {
+			t.Fatalf("duplicated canonical path %s", p.Path())
+		}
+		seen[p.Path()] = true
+	}
+}
+
+func TestSitemapCanonicalURLsUnique(t *testing.T) {
+	cat := fixtureCatalog(t)
+
+	var buf bytes.Buffer
+	requireNoErr(t, writeSitemap(&buf, cat, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), "sitemap should be rendered")
+
+	var urlset struct {
+		URLs []struct {
+			Loc     string `xml:"loc"`
+			LastMod string `xml:"lastmod"`
+		} `xml:"url"`
+	}
+	requireNoErr(t, xml.Unmarshal(buf.Bytes(), &urlset), "sitemap should be well-formed XML")
+
+	seen := make(map[string]bool)
+	for _, u := range urlset.URLs {
+		if seen[u.Loc] {
+			t.Errorf("duplicated sitemap URL %s", u.Loc)
+		}
+		seen[u.Loc] = true
+		if u.LastMod == "" {
+			t.Errorf("sitemap URL %s has no lastmod", u.Loc)
+		}
+	}
+	for _, want := range []string{
+		"https://awesome-go.com/",
+		"https://awesome-go.com/database/",
+		"https://awesome-go.com/caches/",
+		"https://awesome-go.com/caches/cache-a-github/",
+		"https://awesome-go.com/database/parent-lib-own-github/",
+	} {
+		if !seen[want] {
+			t.Errorf("sitemap lacks %s", want)
+		}
+	}
 }
 
 func TestSitemapIsWellFormedXML(t *testing.T) {
-	categories := map[string]Category{
-		"c": {Title: "C", Slug: `cat&<evil>"'`},
-	}
-	projects := []*Project{
-		{Slug: `proj&<evil>"'`, CategorySlug: `cat&<evil>"'`},
+	cat := &catalog.Catalog{
+		Categories: []*Category{{Title: "C", Slug: `cat&<evil>"'`}},
+		Projects:   []*Project{{Slug: `proj&<evil>"'`, CategorySlug: `cat&<evil>"'`}},
 	}
 
 	var buf bytes.Buffer
-	requireNoErr(t, writeSitemap(&buf, categories, projects), "sitemap should be rendered")
+	requireNoErr(t, writeSitemap(&buf, cat, time.Now()), "sitemap should be rendered")
 	out := buf.String()
 
 	const decl = `<?xml version="1.0" encoding="UTF-8"?>`
@@ -384,15 +623,125 @@ func TestSitemapIsWellFormedXML(t *testing.T) {
 		}
 	}
 
-	want := []string{
+	for _, want := range []string{
 		"https://awesome-go.com/",
 		`https://awesome-go.com/cat&<evil>"'/`,
 		`https://awesome-go.com/cat&<evil>"'/proj&<evil>"'/`,
+	} {
+		found := false
+		for _, loc := range locs {
+			found = found || loc == want
+		}
+		if !found {
+			t.Errorf("loc %q missing after decoding: %q", want, locs)
+		}
 	}
-	want[1] = `https://awesome-go.com/cat&<evil>"'/`
-	want[2] = `https://awesome-go.com/cat&<evil>"'/proj&<evil>"'/`
-	if strings.Join(locs, "\n") != strings.Join(want, "\n") {
-		t.Errorf("loc values after decoding:\n got %q\nwant %q", locs, want)
+}
+
+func TestRedirectsCoverLegacyDuplicates(t *testing.T) {
+	cat := fixtureCatalog(t)
+
+	var buf bytes.Buffer
+	requireNoErr(t, redirectsWriter(cat)(&buf), "redirects should be rendered")
+	out := buf.String()
+
+	// The old parent page listed every project below it, the old h3 page the
+	// lists that followed it.
+	for _, want := range []string{
+		"/database/cache-a-github/ /caches/cache-a-github/ 301",
+		"/database/sqlx-a-github/ /sql/sqlx-a-github/ 301",
+		"/caches/driver-a-github/ /drivers/driver-a-github/ 301",
+		"/awesome-cloud-native / 302!",
+	} {
+		if !strings.Contains(out, want+"\n") {
+			t.Errorf("_redirects lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "\n/caches/cache-a-github/ ") {
+		t.Errorf("canonical URL must not redirect:\n%s", out)
+	}
+}
+
+func TestGeoAndNewOutputs(t *testing.T) {
+	cat := fixtureCatalog(t)
+	cat.Projects[1].Meta = &RepoMeta{Stars: 7, License: "MIT", LastPush: "2026-01-01", Topics: []string{"cache"}}
+	cat.Enrich(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
+	cat.Projects[1].AddedAt = time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	recent := []*Project{cat.Projects[1]}
+
+	checks := map[string]func(io.Writer) error{
+		"llms.txt":            func(w io.Writer) error { return geo.WriteLLMs(w, cat) },
+		"llms-full.txt":       func(w io.Writer) error { return geo.WriteLLMsFull(w, cat) },
+		"api/packages.json":   func(w io.Writer) error { return geo.WritePackagesJSON(w, cat) },
+		"api/categories.json": func(w io.Writer) error { return geo.WriteCategoriesJSON(w, cat) },
+		"new/feed.xml":        func(w io.Writer) error { return geo.WriteFeed(w, recent, time.Now()) },
+		"new/index.html": func(w io.Writer) error {
+			return execTemplate(w, "new.tmpl.html", NewPage{Items: recent})
+		},
+		"compare/index.html": func(w io.Writer) error { return execTemplate(w, "compare.tmpl.html", nil) },
+	}
+
+	dir := t.TempDir()
+	for name, write := range checks {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		requireNoErr(t, writeFile(path, write), name)
+
+		data, err := os.ReadFile(path)
+		requireNoErr(t, err, name)
+		if len(data) == 0 {
+			t.Errorf("%s is empty", name)
+		}
+
+		switch {
+		case strings.HasSuffix(name, ".json"):
+			var v any
+			requireNoErr(t, json.Unmarshal(data, &v), name+" should be valid JSON")
+		case strings.HasSuffix(name, ".xml"):
+			requireNoErr(t, xml.Unmarshal(data, new(struct{})), name+" should be valid XML")
+		}
+	}
+
+	var pkgs []map[string]any
+	data, _ := os.ReadFile(filepath.Join(dir, "api", "packages.json"))
+	requireNoErr(t, json.Unmarshal(data, &pkgs), "packages.json should be an array of objects")
+	if len(pkgs) != len(cat.Projects) {
+		t.Errorf("packages.json has %d entries, want %d", len(pkgs), len(cat.Projects))
+	}
+
+	newPage, _ := os.ReadFile(filepath.Join(dir, "new", "index.html"))
+	for _, want := range []string{"/new/feed.xml", "2026-05-01", "/caches/cache-a-github/"} {
+		if !strings.Contains(string(newPage), want) {
+			t.Errorf("new page lacks %q", want)
+		}
+	}
+	compare, _ := os.ReadFile(filepath.Join(dir, "compare", "index.html"))
+	if !strings.Contains(string(compare), `content="noindex`) {
+		t.Error("compare page must be noindex")
+	}
+}
+
+func TestMaintenanceBannerAndAlternatives(t *testing.T) {
+	cat := fixtureCatalog(t)
+	for i, p := range cat.Projects {
+		p.Meta = &RepoMeta{Stars: 10 * (i + 1), LastPush: "2026-05-01"}
+	}
+	old := cat.Projects[0]
+	old.Meta = &RepoMeta{Stars: 1, LastPush: "2020-01-01"}
+	cat.Enrich(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
+
+	assertEqual(t, "status", old.Status, catalog.StatusStale)
+
+	var buf bytes.Buffer
+	requireNoErr(t, renderProject(&buf, old), "project should be rendered")
+	if docFromString(t, buf.String()).Find(".alert").Length() == 0 {
+		t.Error("stale project page must show a maintenance alert")
+	}
+
+	fresh := cat.Projects[len(cat.Projects)-1]
+	buf.Reset()
+	requireNoErr(t, renderProject(&buf, fresh), "project should be rendered")
+	if docFromString(t, buf.String()).Find(".alert").Length() != 0 {
+		t.Error("active project page must not show a maintenance alert")
 	}
 }
 
