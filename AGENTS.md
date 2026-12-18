@@ -12,6 +12,8 @@ This document summarizes the project context and the conventions that language m
   - `pkg/catalog`: parses the README into categories (h2/h3/h4, each with only its own links), canonical project URLs, legacy redirects, maintenance status and alternatives.
   - `pkg/gitlog`: reads `README.md` history to date new entries; returns nothing on shallow clones or without git.
   - `pkg/seo`: JSON-LD, `sitemap.xml` and `_redirects`. `pkg/geo`: `llms.txt`, `llms-full.txt`, `api/packages.json`, `api/categories.json` and `new/feed.xml`.
+  - `netlify/functions/mcp.mts`: read-only MCP server at `/mcp` (Node built-ins only), deployed by `site-deploy.yaml` as a Netlify Function. Its tests live in `netlify/tests` (outside the deployed folder).
+  - `tmpl/ai.tmpl.html`: the `/ai/` page with the endpoint and client setup snippets, written to `out/ai/index.html`.
   - `tmpl/assets/app.js`: vanilla JS for search, filters, sorting and the compare view (reads `/api/packages.json`).
   - `.github/workflows/`: CI pipelines for PR quality validation, stale checks, site deployment, and Go tests.
 
@@ -38,6 +40,7 @@ This document summarizes the project context and the conventions that language m
 - Preferred commands before submitting Go changes:
   - `go test ./...`
   - `go test -run ^TestStaleRepository$` (mirrors the scheduled workflow focus).
+  - `node --test netlify/tests/mcp.test.mts` for the MCP function (not run by CI).
 - For list-only modifications, run linting/formatting on touched files if tools are configured locally.
 - The `PR Quality Checks` workflow will run `.github/scripts/check-quality` (Go); ensure referenced links in PR bodies are reachable.
 

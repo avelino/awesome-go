@@ -456,3 +456,21 @@ kbd {
   .modal { padding-top: 8vh; }
   .compare-bar { bottom: 10px; }
 }
+
+/* AI / MCP page ------------------------------------------------------------ */
+.ai-section { margin-top: 32px; }
+.ai-section h2 { margin-bottom: 12px; font-size: 1.25rem; }
+.snippet { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.snippet-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); font-weight: 600; }
+.snippet-head h3 { margin: 0; font-size: 1rem; }
+.snippet-note { margin: 0; padding: 10px 12px 0; font-size: 0.875rem; color: var(--muted); overflow-wrap: anywhere; }
+.snippet pre { margin: 0; padding: 12px; max-width: 100%; overflow-x: auto; background: var(--bg); }
+.snippet pre code { padding: 0; background: none; color: var(--ink); white-space: pre; }
+.snippet.endpoint pre code { font-size: 1rem; font-weight: 600; }
+.snippet-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.tool-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.tool-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.tool-list li > span { color: var(--muted); }
+@media (min-width: 1024px) {
+  .snippet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -175,6 +175,8 @@ func TestWriteLLMs(t *testing.T) {
 		"https://awesome-go.com/api/categories.json",
 		"https://awesome-go.com/new/feed.xml",
 		"https://awesome-go.com/sitemap.xml",
+		"https://awesome-go.com/mcp",
+		"https://awesome-go.com/ai/",
 		"## Categories\n\n",
 		"- [Web Frameworks](https://awesome-go.com/web-frameworks/): 4 packages\n",
 		"  - [Routers](https://awesome-go.com/routers/): 3 packages\n",

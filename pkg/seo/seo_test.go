@@ -276,6 +276,7 @@ func TestSitemapURLs(t *testing.T) {
 		"https://awesome-go.com/routers/chi-go-chi-github/",
 		"https://awesome-go.com/tools/cobra-spf13-github/",
 		"https://awesome-go.com/new/",
+		"https://awesome-go.com/ai/",
 	}
 	if strings.Join(order, "\n") != strings.Join(wantOrder, "\n") {
 		t.Errorf("order:\n%s", strings.Join(order, "\n"))
@@ -290,6 +291,7 @@ func TestSitemapURLs(t *testing.T) {
 		"https://awesome-go.com/routers/":                             day(2025, 6, 1), // link to gin
 		"https://awesome-go.com/tools/":                               build,           // fallback
 		"https://awesome-go.com/new/":                                 day(2024, 3, 3), // newest added
+		"https://awesome-go.com/ai/":                                  build,
 	}
 	for loc, want := range wantMod {
 		if !got[loc].Equal(want) {
@@ -321,12 +323,16 @@ func TestSitemapNewFallbackAndDuplicates(t *testing.T) {
 		Projects:   []*catalog.Project{p, p, noPath},
 	}
 	urls := SitemapURLs(c, build)
-	if len(urls) != 4 { // home, c, c/a, new
+	if len(urls) != 5 { // home, c, c/a, new, ai
 		t.Fatalf("got %d urls: %v", len(urls), urls)
 	}
+	news := urls[len(urls)-2]
+	if news.Loc != "https://awesome-go.com/new/" || !news.LastMod.Equal(build) {
+		t.Errorf("new = %v", news)
+	}
 	last := urls[len(urls)-1]
-	if last.Loc != "https://awesome-go.com/new/" || !last.LastMod.Equal(build) {
-		t.Errorf("new = %v", last)
+	if last.Loc != "https://awesome-go.com/ai/" || !last.LastMod.Equal(build) {
+		t.Errorf("ai = %v", last)
 	}
 }
 
