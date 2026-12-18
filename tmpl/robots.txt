@@ -1,4 +1,5 @@
-User-Agent: *
+User-agent: *
 Allow: /
 
+# LLM-readable index: https://awesome-go.com/llms.txt
 Sitemap: https://awesome-go.com/sitemap.xml

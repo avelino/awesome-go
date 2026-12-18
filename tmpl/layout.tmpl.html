@@ -1,0 +1,129 @@
+{{define "head-common"}}
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#f6f8fb">
+    <link rel="stylesheet" href="/assets/fonts/firasans.css">
+    <link rel="stylesheet" href="/assets/awesome-go.css">
+    <link rel="icon" href="/assets/favicon/favicon.ico" type="image/x-icon">
+    <link rel="apple-touch-icon" href="/assets/favicon/apple-touch-icon.png">
+    <link rel="manifest" href="/assets/favicon/manifest.json">
+{{end}}
+
+{{define "site-header"}}
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+        <div class="header-inner">
+            <a href="/" class="brand" aria-label="Awesome Go home">
+                <img src="/assets/logo.png" alt="" width="28" height="28">
+                <span>Awesome Go</span>
+            </a>
+            <nav class="main-nav" aria-label="Main navigation">
+                <a href="/#categories">Categories</a>
+                <a href="/compare/">Compare</a>
+                <a href="/new/">New &amp; trending</a>
+                <a href="/ai/">For AI agents</a>
+            </nav>
+            <button type="button" id="search-trigger" class="search-trigger" aria-label="Search">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <span class="search-trigger-text">Search</span>
+                <kbd>⌘K</kbd>
+            </button>
+            <a href="https://github.com/avelino/awesome-go" rel="noopener" class="btn btn-ghost github-btn">
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+                <span class="github-btn-text">GitHub</span>
+            </a>
+        </div>
+    </header>
+{{end}}
+
+{{define "site-footer"}}
+    <footer class="site-footer">
+        <div class="wrap footer-inner">
+            <div class="footer-brand">
+                <a href="/" class="brand" aria-label="Awesome Go home">
+                    <img src="/assets/logo.png" alt="" width="24" height="24">
+                    <span>Awesome Go</span>
+                </a>
+                <p>A curated list of Go frameworks, libraries and software, refreshed daily with repository signals.</p>
+            </div>
+            <nav class="footer-links" aria-label="Footer">
+                <a href="https://github.com/avelino/awesome-go" rel="noopener">GitHub</a>
+                <a href="https://github.com/avelino/awesome-go/blob/main/CONTRIBUTING.md" rel="noopener">Contributing</a>
+                <a href="/new/">New &amp; trending</a>
+                <a href="/compare/">Compare</a>
+                <a href="/llms.txt">llms.txt</a>
+                <a href="/ai/">MCP / AI</a>
+                <a href="/api/packages.json">API</a>
+                <a href="/new/feed.xml">RSS</a>
+                <a href="https://awesome-go.com/sitemap.xml">Sitemap</a>
+            </nav>
+            <p class="footer-credit">Maintained by the <a href="https://github.com/avelino/awesome-go/graphs/contributors" rel="noopener">awesome-go community</a>.</p>
+        </div>
+    </footer>
+    <div id="compare-bar" class="compare-bar" hidden><span>Compare <strong data-compare-count>0</strong>/4</span><a href="/compare/" data-compare-open>Open</a></div>
+{{end}}
+
+{{define "scripts"}}
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-DXZMLYYVYM"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-DXZMLYYVYM');
+    </script>
+    <script defer src="/assets/app.js"></script>
+{{end}}
+
+{{define "controls"}}
+            <div class="controls">
+                <div class="sort-tabs" role="group" aria-label="Sort by">
+                    <button type="button" data-sort="stars" aria-pressed="true">Most stars</button>
+                    <button type="button" data-sort="activity" aria-pressed="false">Recently active</button>
+                    <button type="button" data-sort="name" aria-pressed="false">A-Z</button>
+                    <button type="button" data-sort="new" aria-pressed="false">Newest</button>
+                </div>
+                <div class="filters" role="group" aria-label="Filters">
+                    <button type="button" class="filter-btn" data-filter="active" aria-pressed="false">Active in 12 months</button>
+                    <label class="filter-select">
+                        <span class="visually-hidden">License</span>
+                        <select data-filter="license">
+                            <option value="">Any license</option>
+                        </select>
+                    </label>
+                    <label class="filter-select">
+                        <span class="visually-hidden">Minimum stars</span>
+                        <select data-filter="min-stars">
+                            <option value="">Stars: any</option>
+                            <option value="100">100+</option>
+                            <option value="1000">1k+</option>
+                            <option value="5000">5k+</option>
+                            <option value="10000">10k+</option>
+                        </select>
+                    </label>
+                    <button type="button" class="filter-btn" data-filter="hide-archived" aria-pressed="false">Hide archived</button>
+                </div>
+            </div>
+{{end}}
+
+{{define "card"}}
+<li class="card" data-slug="{{.ProjectSlug}}" data-name="{{lower .Title}} {{lower .OwnerRepo}}" data-stars="{{.Stars}}" data-push="{{.LastPush}}" data-added="{{.Added}}" data-license="{{.License}}" data-status="{{.Status}}" data-archived="{{.Archived}}">
+    {{if .Path}}<a class="card-link" href="{{.Path}}">{{else}}<a class="card-link" href="{{.ReferralURL}}" rel="noopener nofollow">{{end}}
+        <span class="avatar" aria-hidden="true">{{monogram .Title}}</span>
+        <span class="card-body">
+            <span class="card-title">{{.Title}}</span>
+            {{with .OwnerRepo}}<span class="card-repo">{{.}}</span>{{end}}
+            <span class="card-desc">{{.Summary}}</span>
+        </span>
+    </a>
+    {{if .Path}}
+    <div class="pills">
+        {{if .Stars}}<span class="pill pill-stars">★ {{compact .Stars}}</span>{{end}}
+        {{with .License}}<span class="pill pill-license">{{.}}</span>{{end}}
+        <span class="pill pill-status pill-{{.Status}}">{{statusLabel .Status}}</span>
+    </div>
+    <label class="compare-toggle"><input type="checkbox" data-slug="{{.ProjectSlug}}"> Compare</label>
+    {{end}}
+</li>
+{{end}}
