@@ -21,7 +21,7 @@ type URL struct {
 }
 
 // SitemapURLs lists every indexable page of the site: the home page, each
-// category, each canonical project page and /new/. build is the fallback
+// category, each canonical project page, /new/ and /ai/. build is the fallback
 // last modification date.
 func SitemapURLs(c *catalog.Catalog, build time.Time) []URL {
 	urls := []URL{{Loc: homeURL, LastMod: build}}
@@ -63,6 +63,7 @@ func SitemapURLs(c *catalog.Catalog, build time.Time) []URL {
 		newest = build
 	}
 	add("/new/", newest)
+	add("/ai/", build)
 
 	return urls
 }
