@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    {{template "head-common" .}}
+    <title>New &amp; trending Go packages - Awesome Go</title>
+    <meta
+      name="description"
+      content="The newest Go frameworks, libraries and tools added to Awesome Go, newest first."
+    />
+
+    <!-- Open Graph -->
+    <meta
+      property="og:title"
+      content="New &amp; trending Go packages - Awesome Go"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://awesome-go.com/new/" />
+    <meta
+      property="og:image"
+      content="https://awesome-go.com/assets/logo.png"
+    />
+    <meta
+      property="og:description"
+      content="The newest Go frameworks, libraries and tools added to Awesome Go, newest first."
+    />
+    <meta property="og:site_name" content="Awesome Go" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary" />
+    <meta
+      name="twitter:title"
+      content="New &amp; trending Go packages - Awesome Go"
+    />
+    <meta
+      name="twitter:description"
+      content="The newest Go frameworks, libraries and tools added to Awesome Go."
+    />
+
+    <link rel="canonical" href="https://awesome-go.com/new/" />
+    <link
+      rel="alternate"
+      type="application/rss+xml"
+      title="Awesome Go - New packages"
+      href="/new/feed.xml"
+    />
+  </head>
+  <body data-page="new">
+    {{template "site-header" .}}
+
+    <main id="main" class="wrap page">
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="/">Home</a></li>
+          <li><span aria-current="page">New &amp; trending</span></li>
+        </ol>
+      </nav>
+
+      <header class="page-head">
+        <h1>New &amp; trending</h1>
+        <p class="page-desc">
+          Packages recently added to the list, newest first.
+        </p>
+        <p>
+          <a class="btn" href="/new/feed.xml">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 11a9 9 0 0 1 9 9" />
+              <path d="M4 4a16 16 0 0 1 16 16" />
+              <circle cx="5" cy="19" r="1" />
+            </svg>
+            RSS feed
+          </a>
+        </p>
+      </header>
+
+      {{if .Items}}
+      <ol class="new-list">
+        {{range .Items}}
+        <li class="new-item">
+          <div class="new-head">
+            <a class="new-title" href="{{.Path}}">{{.Title}}</a>
+            {{with .Added}}<time class="new-date" datetime="{{.}}">{{.}}</time
+            >{{end}}
+          </div>
+          <p class="new-meta">
+            {{with .OwnerRepo}}<span class="card-repo">{{.}}</span> ·
+            {{end}}{{.CategoryTitle}}
+          </p>
+          {{with .Description}}
+          <p class="new-desc">{{.}}</p>
+          {{end}}
+        </li>
+        {{end}}
+      </ol>
+      {{else}}
+      <p class="empty">No recently added packages yet.</p>
+      {{end}}
+
+      <a href="/" class="back-link">&larr; All categories</a>
+    </main>
+
+    {{template "site-footer" .}} {{template "scripts" .}}
+  </body>
+</html>

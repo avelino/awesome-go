@@ -6,6 +6,9 @@ on:
       - "main"
   # Auto-merged PRs land with GITHUB_TOKEN, which does not fire push.
   workflow_dispatch:
+  # Refresh repository metadata (stars, last push, status) every day.
+  schedule:
+    - cron: "17 6 * * *"
 
 permissions:
   contents: read #  to fetch code (actions/checkout)
@@ -18,6 +21,9 @@ jobs:
     container: golang:1.27.4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history so pkg/gitlog can date new README entries.
+          fetch-depth: 0
       - name: Get dependencies
         run: go mod download
       - name: Restore GitHub metadata cache
