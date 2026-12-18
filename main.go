@@ -207,6 +207,9 @@ func buildStaticSite() error {
 		{"projects", func() error { return renderProjects(cat.Projects) }},
 		{"new page", func() error { return renderNewPage(recent) }},
 		{"compare page", renderComparePage},
+		{"ai page", func() error {
+			return writeOut("ai/index.html", func(w io.Writer) error { return execTemplate(w, "ai.tmpl.html", nil) })
+		}},
 		{"sitemap", func() error { return writeOut("sitemap.xml", sitemapWriter(cat, now)) }},
 		{"redirects", func() error { return writeOut("_redirects", redirectsWriter(cat)) }},
 		{"llms.txt", func() error { return writeOut("llms.txt", func(w io.Writer) error { return geo.WriteLLMs(w, cat) }) }},

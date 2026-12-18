@@ -1391,6 +1391,66 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* AI page: copy buttons                                                */
+  /* ------------------------------------------------------------------ */
+
+  function copyWithFallback(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (e) {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok ? Promise.resolve() : Promise.reject(new Error("copy failed"));
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () {
+        return copyWithFallback(text);
+      });
+    }
+    return copyWithFallback(text);
+  }
+
+  function initCopyButtons() {
+    var status = document.getElementById("copy-status");
+    document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
+      var label = btn.textContent;
+      var timer = null;
+      function flash(msg) {
+        btn.textContent = msg;
+        if (status) status.textContent = msg;
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          btn.textContent = label;
+          if (status) status.textContent = "";
+        }, 1500);
+      }
+      btn.addEventListener("click", function () {
+        var src = document.getElementById(btn.getAttribute("data-copy-target"));
+        if (!src) return;
+        copyText(src.textContent).then(
+          function () {
+            flash("Copied");
+          },
+          function () {
+            flash("Press Ctrl+C");
+          }
+        );
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Boot                                                                 */
   /* ------------------------------------------------------------------ */
 
@@ -1401,6 +1461,7 @@
     if (page === "home") initHome();
     else if (page === "category") initCategory();
     else if (page === "compare") initComparePage();
+    else if (page === "ai") initCopyButtons();
     syncCompareUI();
   }
 

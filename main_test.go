@@ -581,6 +581,7 @@ func TestSitemapCanonicalURLsUnique(t *testing.T) {
 		"https://awesome-go.com/caches/",
 		"https://awesome-go.com/caches/cache-a-github/",
 		"https://awesome-go.com/database/parent-lib-own-github/",
+		"https://awesome-go.com/ai/",
 	} {
 		if !seen[want] {
 			t.Errorf("sitemap lacks %s", want)
@@ -679,6 +680,7 @@ func TestGeoAndNewOutputs(t *testing.T) {
 			return execTemplate(w, "new.tmpl.html", NewPage{Items: recent})
 		},
 		"compare/index.html": func(w io.Writer) error { return execTemplate(w, "compare.tmpl.html", nil) },
+		"ai/index.html":      func(w io.Writer) error { return execTemplate(w, "ai.tmpl.html", nil) },
 	}
 
 	dir := t.TempDir()
@@ -717,6 +719,41 @@ func TestGeoAndNewOutputs(t *testing.T) {
 	compare, _ := os.ReadFile(filepath.Join(dir, "compare", "index.html"))
 	if !strings.Contains(string(compare), `content="noindex`) {
 		t.Error("compare page must be noindex")
+	}
+
+	// The AI page renders no catalog data, so it needs no markup injection check.
+	ai, _ := os.ReadFile(filepath.Join(dir, "ai", "index.html"))
+	for _, want := range []string{
+		`rel="canonical" href="https://awesome-go.com/ai/"`,
+		"https://awesome-go.com/mcp",
+		"claude mcp add --transport http awesome-go https://awesome-go.com/mcp",
+		"~/.cursor/mcp.json",
+		`"mcpServers"`,
+		"claude_desktop_config.json",
+		"Grok",
+		"search_packages", "list_categories", "get_category", "get_package", "compare_packages", "get_recent_packages",
+		"awesome-go://llms.txt", "awesome-go://categories",
+		`href="/llms.txt"`, `href="/llms-full.txt"`, `href="/api/packages.json"`, `href="/api/categories.json"`,
+		`data-copy-target="mcp-endpoint"`,
+	} {
+		if !strings.Contains(string(ai), want) {
+			t.Errorf("ai page lacks %q", want)
+		}
+	}
+	if strings.Contains(string(ai), "noindex") {
+		t.Error("ai page must be indexable")
+	}
+}
+
+func TestAIPageNavLinks(t *testing.T) {
+	var buf bytes.Buffer
+	requireNoErr(t, execTemplate(&buf, "compare.tmpl.html", nil), "page should render")
+	html := buf.String()
+
+	for _, want := range []string{`href="/ai/">For AI agents<`, `href="/ai/">MCP / AI<`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("shared layout lacks %q", want)
+		}
 	}
 }
 

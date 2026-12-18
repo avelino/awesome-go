@@ -29,6 +29,7 @@ func WriteLLMs(w io.Writer, c *catalog.Catalog) error {
 		{"Categories JSON", "/api/categories.json", "all categories with package counts"},
 		{"New packages feed", "/new/feed.xml", "RSS feed of recently added packages"},
 		{"Sitemap", "/sitemap.xml", "every page of the site"},
+		{"MCP endpoint", "/mcp", "read-only Model Context Protocol server (Streamable HTTP, no auth), setup guide at " + catalog.BaseURL + "/ai/"},
 	} {
 		fmt.Fprintf(&b, "- [%s](%s%s): %s\n", d.title, catalog.BaseURL, d.path, d.desc)
 	}
