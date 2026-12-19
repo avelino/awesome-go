@@ -3719,6 +3719,7 @@ _Software written in Go._
 - [drone-scp](https://github.com/appleboy/drone-scp) - Copy files and artifacts via SSH using a binary, docker or Drone CI.
 - [Dropship](https://github.com/chrismckenzie/dropship) - Tool for deploying code via cdn.
 - [easyssh-proxy](https://github.com/appleboy/easyssh-proxy) - Golang package for easy remote execution through SSH and SCP downloading via `ProxyCommand`.
+- [envdiff](https://github.com/GBerghoff/envdiff) - Snapshot, validate, and diff development environments across machines, CI, and containers.
 - [fac](https://github.com/mkchoi212/fac) - Command-line user interface to fix git merge conflicts.
 - [Flannel](https://github.com/flannel-io/flannel) - Flannel is a network fabric for containers, designed for Kubernetes.
 - [Fleet device management](https://github.com/fleetdm/fleet) - Lightweight, programmable telemetry for servers and workstations.
