@@ -173,7 +173,7 @@ jobs:
     steps:
       - name: Post quality report comment
         if: needs.evaluate.outputs.found == 'true' && needs.evaluate.result == 'success' && needs.evaluate.outputs.is_package_pr == 'true'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3
+        uses: marocchino/sticky-pull-request-comment@ce9fea08e4be7d9049893dc16adce10d344b6b2c # v3
         with:
           header: pr-quality-check
           # workflow_run has no pull request in its payload, so say which one.
@@ -187,7 +187,7 @@ jobs:
 
       - name: Post skip notice
         if: needs.evaluate.outputs.found == 'true' && needs.evaluate.result == 'success' && needs.evaluate.outputs.is_package_pr == 'false'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3
+        uses: marocchino/sticky-pull-request-comment@ce9fea08e4be7d9049893dc16adce10d344b6b2c # v3
         with:
           header: pr-quality-check
           number_force: ${{ needs.evaluate.outputs.number }}
