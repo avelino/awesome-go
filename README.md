@@ -3819,6 +3819,7 @@ _Software written in Go._
 
 ### Other Software
 
+- [adOmnia](https://github.com/Andrea-Cavallo/adOmnia) - Local-first desktop application with an API client, mock server, load testing, database and Kafka clients, and a Go IDE with debugging.
 - [Backrest](https://github.com/garethgeorge/backrest) - Web-based UI and orchestrator for restic backup.
 - [Better Go Playground](https://goplay.tools) - Go playground with syntax highlight, code completion and other features.
 - [blocky](https://github.com/0xERR0R/blocky) - Fast and lightweight DNS proxy as ad-blocker for local network with many features.
