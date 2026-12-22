@@ -343,7 +343,10 @@ function unknownCategoryError(cats: Category[], slug: string): ToolError {
 // Matches by slug (including descendants) or by category/subcategory title.
 function categoryPredicate(category: string, cats: Category[]): (p: Pkg) => boolean {
   const wanted = category.toLowerCase();
-  const slugs = descendantSlugs(cats, wanted);
+  const root =
+    cats.find((c) => lc(c.slug) === wanted) ??
+    cats.find((c) => lc(c.title) === wanted);
+  const slugs = descendantSlugs(cats, root ? root.slug : wanted);
   return (p) => slugs.has(lc(p.category_slug)) || lc(p.category) === wanted || lc(p.subcategory) === wanted;
 }
 

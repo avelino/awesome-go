@@ -360,6 +360,28 @@ describe("search_packages", () => {
     assert.deepEqual(titles(deep).sort(), ["pgx", "sqlx"]);
   });
 
+  it("filters by category title including grandchildren", async () => {
+    const root = { slug: "web-frameworks", title: "Web Frameworks", description: "", parent: "", count: 2 };
+    const middle = { slug: "middlewares", title: "Middlewares", description: "", parent: "web-frameworks", count: 1 };
+    const leaf = { slug: "actual-middlewares", title: "Actual middlewares", description: "", parent: "middlewares", count: 1 };
+    const deep = {
+      ...chi,
+      title: "Deep",
+      slug: "deep",
+      path: "/actual-middlewares/deep/",
+      owner_repo: "acme/deep",
+      category: "Middlewares",
+      subcategory: "Actual middlewares",
+      category_slug: "actual-middlewares",
+    };
+    serve(mock, ORIGIN, { packages: [gin, deep], categories: [root, middle, leaf] });
+
+    const byTitle = await ok("search_packages", { query: "http", category: "Web Frameworks" });
+    assert.deepEqual(titles(byTitle).sort(), ["Deep", "Gin"]);
+    const bySlug = await ok("search_packages", { query: "http", category: "web-frameworks" });
+    assert.deepEqual(titles(bySlug).sort(), ["Deep", "Gin"]);
+  });
+
   it("filters by status", async () => {
     assert.deepEqual(titles(await ok("search_packages", { query: "router", status: "archived" })), ["Mux"]);
     assert.deepEqual(titles(await ok("search_packages", { query: "router", status: "active" })), ["Chi"]);
