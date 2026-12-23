@@ -45,7 +45,7 @@ jobs:
         (github.event.workflow_run.name == 'PR Quality Report' && github.event.workflow_run.event == 'workflow_run') ||
         (github.event.workflow_run.name != 'PR Quality Report' && github.event.workflow_run.event == 'pull_request'))
     runs-on: ubuntu-latest
-    container: golang:1.27.4
+    container: golang:1.27.5
     permissions:
       contents: write
       pull-requests: write
