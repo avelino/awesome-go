@@ -3550,6 +3550,7 @@ _Libraries for creating Workflows._
 - [go-taskflow](https://github.com/noneback/go-taskflow) - A taskflow-like General-purpose Task-parallel Programming Framework with integrated visualizer and profiler.
 - [go-workflow](https://github.com/Azure/go-workflow) - Library to organize steps with dependencies into a DAG and run them concurrently, with per-step retry, timeout and callbacks.
 - [GopherFlow](https://github.com/RealZimboGuy/gopherflow) - Durable workflow engine with a built-in web console, backed by Postgres, MySQL or SQLite.
+- [relay](https://github.com/stremovskyy/relay) - Typed workflows with step retries and per-service journals for recovery across workers.
 - [workflow](https://github.com/luno/workflow) - A tech stack agnostic Event Driven Workflow framework.
 
 **[⬆ back to top](#contents)**
