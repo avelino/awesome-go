@@ -403,6 +403,12 @@ func TestWriteRedirects(t *testing.T) {
 	}
 	want := "/awesome-cloud-native / 302!\n" +
 		"/awesome-go-fork / 302!\n" +
+		"/middlewares/ /middleware/ 301\n" +
+		"/middlewares/* /middleware/:splat 301\n" +
+		"/actual-middlewares/ /actual-middleware/ 301\n" +
+		"/actual-middlewares/* /actual-middleware/:splat 301\n" +
+		"/libraries-for-creating-http-middlewares/ /libraries-for-creating-http-middleware/ 301\n" +
+		"/libraries-for-creating-http-middlewares/* /libraries-for-creating-http-middleware/:splat 301\n" +
 		"/a/x/ /b/x/ 301\n" +
 		"/c/ /d/ 302!\n" +
 		"/e/ https://example.com/ 308\n"
@@ -434,7 +440,7 @@ func TestWriteRedirectsRejectsHostileInput(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
-	if len(lines) != 3 || lines[2] != "/ok/ /fine/ 301" {
+	if len(lines) != len(StaticRedirects)+1 || lines[len(StaticRedirects)] != "/ok/ /fine/ 301" {
 		t.Errorf("unexpected output:\n%s", buf.String())
 	}
 	for _, l := range lines {
