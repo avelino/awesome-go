@@ -14,6 +14,13 @@ import (
 var StaticRedirects = []catalog.Redirect{
 	{From: "/awesome-cloud-native", To: "/", Code: 302, Force: true},
 	{From: "/awesome-go-fork", To: "/", Code: 302, Force: true},
+	// Preserve category and project URLs after the middleware headings were renamed.
+	{From: "/middlewares/", To: "/middleware/"},
+	{From: "/middlewares/*", To: "/middleware/:splat"},
+	{From: "/actual-middlewares/", To: "/actual-middleware/"},
+	{From: "/actual-middlewares/*", To: "/actual-middleware/:splat"},
+	{From: "/libraries-for-creating-http-middlewares/", To: "/libraries-for-creating-http-middleware/"},
+	{From: "/libraries-for-creating-http-middlewares/*", To: "/libraries-for-creating-http-middleware/:splat"},
 }
 
 // WriteRedirects writes the static rules followed by redirects, one

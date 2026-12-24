@@ -163,9 +163,9 @@ Please take a quick gander at the [contribution guidelines](https://github.com/a
   - [Version Control](#version-control)
   - [Video](#video)
   - [Web Frameworks](#web-frameworks)
-    - [Middlewares](#middlewares)
-      - [Actual middlewares](#actual-middlewares)
-      - [Libraries for creating HTTP middlewares](#libraries-for-creating-http-middlewares)
+    - [Middleware](#middleware)
+      - [Actual middleware](#actual-middleware)
+      - [Libraries for creating HTTP middleware](#libraries-for-creating-http-middleware)
     - [Routers](#routers)
   - [WebAssembly](#webassembly)
   - [Webhooks Server](#webhooks-server)
@@ -3437,9 +3437,9 @@ _Full stack web frameworks._
 
 **[⬆ back to top](#contents)**
 
-### Middlewares
+### Middleware
 
-#### Actual middlewares
+#### Actual middleware
 
 - [apitally](https://github.com/apitally/apitally-go) - API monitoring and analytics middleware with metrics, logging, and alerts. Works with Chi, Echo, Fiber, and Gin.
 - [client-timing](https://github.com/posener/client-timing) - An HTTP client for Server-Timing header.
@@ -3457,7 +3457,7 @@ _Full stack web frameworks._
 - [Tollbooth](https://github.com/didip/tollbooth) - Rate limit HTTP request handler.
 - [XFF](https://github.com/sebest/xff) - Handle `X-Forwarded-For` header and friends.
 
-#### Libraries for creating HTTP middlewares
+#### Libraries for creating HTTP middleware
 
 - [alice](https://github.com/justinas/alice) - Painless middleware chaining for Go.
 - [catena](https://github.com/codemodus/catena) - http.Handler wrapper catenation (same API as "chain").
