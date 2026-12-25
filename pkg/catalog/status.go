@@ -15,6 +15,32 @@ const (
 	StatusUnknown  = "unknown"
 )
 
+// StatusInfo describes one maintenance status shown on the site.
+type StatusInfo struct {
+	Status  string
+	Label   string
+	Meaning string
+}
+
+// Statuses lists the maintenance statuses in the order they are explained. The
+// meanings follow the rules of Status.
+var Statuses = []StatusInfo{
+	{StatusActive, "Active", "the last push was within the past 12 months"},
+	{StatusQuiet, "Quiet", "the last push was between 12 and 24 months ago"},
+	{StatusStale, "Stale", "the last push was more than 24 months ago"},
+	{StatusArchived, "Archived", "the repository is archived, whatever its last push date"},
+}
+
+// StatusLabel is the display name of status, "Unknown" when it has none.
+func StatusLabel(status string) string {
+	for _, s := range Statuses {
+		if s.Status == status {
+			return s.Label
+		}
+	}
+	return "Unknown"
+}
+
 // MaxAlternatives is the number of active alternatives suggested for a project.
 const MaxAlternatives = 5
 

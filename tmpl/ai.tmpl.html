@@ -16,17 +16,12 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://awesome-go.com/ai/" />
     <meta
-      property="og:image"
-      content="https://awesome-go.com/assets/logo.png"
-    />
-    <meta
       property="og:description"
       content="A read-only MCP endpoint for searching and comparing curated Go packages."
     />
     <meta property="og:site_name" content="Awesome Go" />
 
     <!-- Twitter -->
-    <meta name="twitter:card" content="summary" />
     <meta
       name="twitter:title"
       content="Agentic: connect coding assistants to Awesome Go"
@@ -36,7 +31,9 @@
       content="A read-only MCP endpoint for searching and comparing curated Go packages."
     />
 
+{{template "social-image" .}}
     <link rel="canonical" href="https://awesome-go.com/ai/" />
+    <script type="application/ld+json">{{.JSONLD}}</script>
   </head>
   <body data-page="ai">
     {{template "site-header" .}}

@@ -2,24 +2,21 @@
 <html lang="en">
 <head>
 {{template "head-common" .}}
-    <title>Awesome Go - A curated list of awesome Go frameworks, libraries and software</title>
-    <meta name="description" content="A curated list of awesome Go frameworks, libraries and software. Community-driven, regularly updated.">
-    <meta name="keywords" content="golang, go, awesome, awesome-go, go framework, golang framework, go library, go packages">
+    <title>{{.Title}}</title>
+    <meta name="description" content="Awesome Go is a curated list of {{.Stats.Packages}} Go frameworks, libraries and tools in {{.Stats.Categories}} categories. Compare stars, license and maintenance status.">
 
     <!-- Open Graph -->
-    <meta property="og:title" content="Awesome Go - Curated list of Go frameworks, libraries and software">
+    <meta property="og:title" content="{{.Title}}">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://awesome-go.com/">
-    <meta property="og:image" content="https://awesome-go.com/assets/logo.png">
-    <meta property="og:description" content="A curated list of awesome Go frameworks, libraries and software. Community-driven, regularly updated.">
+    <meta property="og:description" content="Awesome Go is a curated list of {{.Stats.Packages}} Go frameworks, libraries and tools in {{.Stats.Categories}} categories. Compare stars, license and maintenance status.">
     <meta property="og:site_name" content="Awesome Go">
 
     <!-- Twitter -->
-    <meta name="twitter:card" content="summary">
-    <meta name="twitter:title" content="Awesome Go - Curated Go frameworks, libraries and software">
-    <meta name="twitter:description" content="A curated list of awesome Go frameworks, libraries and software.">
-    <meta name="twitter:image" content="https://awesome-go.com/assets/logo.png">
+    <meta name="twitter:title" content="{{.Title}}">
+    <meta name="twitter:description" content="Awesome Go is a curated list of {{.Stats.Packages}} Go frameworks, libraries and tools in {{.Stats.Categories}} categories. Compare stars, license and maintenance status.">
 
+{{template "social-image" .}}
     <link rel="canonical" href="https://awesome-go.com/">
     <link rel="alternate" type="application/rss+xml" title="Awesome Go - New packages" href="/new/feed.xml">
 
@@ -33,6 +30,7 @@
             <div class="wrap hero-inner">
                 <p class="eyebrow">Curated Go packages, refreshed daily</p>
                 <h1 id="hero-title">Find the right Go library, backed by real signals.</h1>
+                <p class="lead">{{.Definition}}</p>
                 <p class="lead">Browse {{.Stats.Packages}} hand-picked frameworks, libraries and tools. Every package shows stars, license and maintenance status, so you can pick with confidence.</p>
 
                 <form id="hero-search" class="hero-search" action="/" method="get" role="search">
@@ -118,6 +116,14 @@
                 </section>
             </div>
         </div>
+
+        <section id="faq" class="faq wrap" aria-labelledby="faq-title">
+            <h2 id="faq-title" class="section-title">Frequently asked questions</h2>
+            {{range .FAQ}}
+            <h3>{{.Question}}</h3>
+            <p>{{.Answer}}</p>
+            {{end}}
+        </section>
 
         <section class="community" aria-labelledby="community-title">
             <div class="wrap">

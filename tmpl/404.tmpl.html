@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{template "head-common" .}}
+    <title>Page not found | Awesome Go</title>
+    <meta name="description" content="This page does not exist on Awesome Go. Search the list or browse the categories of Go libraries and tools.">
+    <meta name="robots" content="noindex">
+    <meta property="og:title" content="Page not found | Awesome Go">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Awesome Go">
+{{template "social-image" .}}
+</head>
+<body data-page="not-found">
+{{template "site-header" .}}
+
+    <main id="main" class="wrap page">
+        <header class="page-head">
+            <h1>Page not found</h1>
+            <p class="page-desc">The page you are looking for does not exist or has moved.</p>
+        </header>
+
+        <form class="hero-search" action="/" method="get" role="search">
+            <label class="visually-hidden" for="not-found-search">Search Go packages</label>
+            <input id="not-found-search" name="q" type="search" autocomplete="off" placeholder="Search packages">
+            <button type="submit" class="btn btn-primary">Search</button>
+        </form>
+
+        <ul class="not-found-links">
+            <li><a href="/">Home</a></li>
+            <li><a href="/#categories">All categories</a></li>
+            <li><a href="/new/">New packages</a></li>
+        </ul>
+
+        {{if .Popular}}
+        <nav class="subcats" aria-labelledby="popular-title">
+            <h2 id="popular-title" class="subcats-title">Popular categories</h2>
+            <ul>
+                {{range .Popular}}<li><a class="subcat" href="/{{.Slug}}/">{{.Title}}</a></li>{{end}}
+            </ul>
+        </nav>
+        {{end}}
+    </main>
+
+{{template "site-footer" .}}
+{{template "scripts" .}}
+</body>
+</html>
