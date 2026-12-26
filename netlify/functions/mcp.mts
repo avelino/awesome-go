@@ -525,18 +525,23 @@ function matchPageUrl(pkgs: Pkg[], target: HostPath): Pkg[] {
 function matchRepoUrl(pkgs: Pkg[], target: HostPath): Pkg[] {
   const full = target.host + target.path;
   const hasOwnerAndRepo = trimSlashes(target.path).split("/").length >= 2;
+  // The catalog keeps only the first URL for a GitHub project. A second
+  // README link can point to a sibling directory (gommon/color and bytes).
+  const treeRoot = target.host === "github.com" ? target.path.match(/^\/[^/]+\/[^/]+\/tree\//)?.[0] : undefined;
   // compare_packages picks the first match. A repository and one of its
   // subdirectories can both have entries, in either catalog order.
   const exact: Pkg[] = [];
   const related: Pkg[] = [];
+  const siblings: Pkg[] = [];
   for (const p of pkgs) {
     const repo = parseHostPath(str(p.repo_url));
     if (!repo || repo.path === "") continue;
     const base = repo.host + repo.path;
     if (full === base) exact.push(p);
     else if (full.startsWith(`${base}/`) || (hasOwnerAndRepo && base.startsWith(`${full}/`))) related.push(p);
+    else if (treeRoot && repo.host === target.host && repo.path.startsWith(treeRoot)) siblings.push(p);
   }
-  return exact.concat(related);
+  return exact.length || related.length ? exact.concat(related) : siblings;
 }
 
 /** Resolves a slug, owner/repo, title, repo URL or site page URL to packages. */

@@ -526,6 +526,17 @@ describe("get_package", () => {
     }
   });
 
+  it("resolves a second README link to a sibling directory in a GitHub project", async () => {
+    const gommon = { ...gin, owner_repo: "labstack/gommon", repo_url: "https://github.com/labstack/gommon/tree/master/color" };
+    serve(mock, ORIGIN, { packages: [gommon, chi] });
+    const identifier = "https://github.com/labstack/gommon/tree/master/bytes";
+    assert.deepEqual(owners(await ok("get_package", { identifier })), ["labstack/gommon"]);
+    const data = await ok("compare_packages", { packages: [identifier, "chi"] });
+    assert.deepEqual(data.table.owner_repo, ["labstack/gommon", "go-chi/chi"]);
+    await fails("get_package", { identifier: "https://github.com/labstack/gommon-extra/tree/master/bytes" });
+    await fails("get_package", { identifier: "https://gitlab.com/labstack/gommon/tree/master/bytes" });
+  });
+
   it("resolves a plain repo URL for a package stored with a subpath", async () => {
     const tools = { ...gin, title: "Tools", slug: "tools", owner_repo: "acme/tools", repo_url: "https://github.com/acme/tools/tree/master/cmd" };
     const guide = { ...gin, title: "Guide", slug: "guide", owner_repo: "acme/guide", repo_url: "https://github.com/acme/guide/wiki" };
