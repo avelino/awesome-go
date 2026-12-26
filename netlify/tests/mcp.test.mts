@@ -157,6 +157,40 @@ describe("transport", () => {
     assert.equal((await handler(req)).status, 413);
   });
 
+  it("stops reading a streamed body at the limit", async () => {
+    let sent = 0;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 20_000;
+        if (sent > 2_000_000) controller.close();
+        else controller.enqueue(new Uint8Array(20_000).fill(0x20));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const req = new Request(MCP_URL, { method: "POST", body: stream, duplex: "half" } as RequestInit);
+    assert.equal((await handler(req)).status, 413);
+    assert.ok(cancelled, "the stream should be cancelled");
+    assert.ok(sent < 200_000, `read ${sent} bytes`);
+  });
+
+  it("accepts a message split over several chunks", async () => {
+    // The two bytes of "é" end up in different chunks.
+    const bytes = new TextEncoder().encode('{"jsonrpc":"2.0","id":"é","method":"ping"}');
+    const cut = bytes.indexOf(0xc3) + 1;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, cut));
+        controller.enqueue(bytes.slice(cut));
+        controller.close();
+      },
+    });
+    const req = new Request(MCP_URL, { method: "POST", body: stream, duplex: "half" } as RequestInit);
+    assert.equal((await (await handler(req)).json()).id, "é");
+  });
+
   it("rejects a declared Content-Length above the limit", async (t) => {
     let req: Request;
     try {
