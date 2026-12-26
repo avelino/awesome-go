@@ -556,6 +556,18 @@ describe("get_package", () => {
 });
 
 describe("compare_packages", () => {
+  it("prefers the exact repo URL over a related entry regardless of catalog order", async () => {
+    const cli = { ...gin, title: "Gin CLI", slug: "gin-cli", repo_url: gin.repo_url + "/tree/main/cli" };
+    const packages = [gin.repo_url + ".git/", cli.repo_url + "/?ref=main"];
+    for (const entries of [[cli, gin], [gin, cli]]) {
+      resetCacheForTests();
+      serve(mock, ORIGIN, { packages: entries });
+      const data = await ok("compare_packages", { packages });
+      assert.deepEqual(data.table.title, ["Gin", "Gin CLI"]);
+      assert.equal((await ok("get_package", { identifier: gin.repo_url })).matches.length, 2);
+    }
+  });
+
   it("builds a table in the requested order", async () => {
     const data = await ok("compare_packages", { packages: ["gin", "go-chi/chi", "https://github.com/jackc/pgx", "cobra"] });
     assert.equal(data.packages.length, 4);

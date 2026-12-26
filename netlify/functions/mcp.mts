@@ -525,13 +525,18 @@ function matchPageUrl(pkgs: Pkg[], target: HostPath): Pkg[] {
 function matchRepoUrl(pkgs: Pkg[], target: HostPath): Pkg[] {
   const full = target.host + target.path;
   const hasOwnerAndRepo = trimSlashes(target.path).split("/").length >= 2;
-  return pkgs.filter((p) => {
+  // compare_packages picks the first match. A repository and one of its
+  // subdirectories can both have entries, in either catalog order.
+  const exact: Pkg[] = [];
+  const related: Pkg[] = [];
+  for (const p of pkgs) {
     const repo = parseHostPath(str(p.repo_url));
-    if (!repo || repo.path === "") return false;
+    if (!repo || repo.path === "") continue;
     const base = repo.host + repo.path;
-    if (full === base || full.startsWith(`${base}/`)) return true;
-    return hasOwnerAndRepo && base.startsWith(`${full}/`);
-  });
+    if (full === base) exact.push(p);
+    else if (full.startsWith(`${base}/`) || (hasOwnerAndRepo && base.startsWith(`${full}/`))) related.push(p);
+  }
+  return exact.concat(related);
 }
 
 /** Resolves a slug, owner/repo, title, repo URL or site page URL to packages. */
