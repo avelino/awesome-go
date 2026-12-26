@@ -2460,6 +2460,7 @@ _Unofficial libraries for package and dependency management._
 
 - [copy](https://github.com/gotidy/copy) - Package for fast copying structs of different types.
 - [Deepcopier](https://github.com/ulule/deepcopier) - Simple struct copying for Go.
+- [fastcopier](https://github.com/expego/fastcopier) - Deep copy between structs, slices and maps, with cycle detection and optional code generation.
 - [go-deepcopy](https://github.com/tiendc/go-deepcopy) - Fast deep copy library.
 - [goenum](https://github.com/lvyahui8/goenum) - A common enumeration struct based on generics and reflection that allows you to quickly define enumerations and use a set of useful default methods.
 - [gotype](https://github.com/wzshiming/gotype) - Golang source code parsing, usage like reflect package.
