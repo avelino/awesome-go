@@ -386,9 +386,9 @@ func getCategoryItemCount(readmePath, entryURL string) (category string, count i
 			currentCat = m[1]
 			catItems = 0
 		}
-		if _, ok := parseEntry(trimmed); ok {
+		if e, ok := parseEntry(trimmed); ok {
 			catItems++
-			if strings.Contains(trimmed, entryURL) {
+			if e.url == entryURL {
 				foundCat = currentCat
 			}
 		}
