@@ -675,7 +675,7 @@ func TestGeoAndNewOutputs(t *testing.T) {
 	recent := []*Project{cat.Projects[1]}
 
 	checks := map[string]func(io.Writer) error{
-		"llms.txt":            func(w io.Writer) error { return geo.WriteLLMs(w, cat) },
+		"llms.txt":            func(w io.Writer) error { return geo.WriteLLMs(w, cat, time.Now()) },
 		"llms-full.txt":       func(w io.Writer) error { return geo.WriteLLMsFull(w, cat) },
 		"api/packages.json":   func(w io.Writer) error { return geo.WritePackagesJSON(w, cat) },
 		"api/categories.json": func(w io.Writer) error { return geo.WriteCategoriesJSON(w, cat) },
@@ -1061,5 +1061,24 @@ func BenchmarkFetchProjectMeta(b *testing.B) {
 				srv.Close()
 			}
 		})
+	}
+}
+
+func TestRenderNotFoundAndRelated(t *testing.T) {
+	cat := fixtureCatalog(t)
+
+	var buf bytes.Buffer
+	requireNoErr(t, execTemplate(&buf, "404.tmpl.html", NotFoundPage{}), "404 should be rendered")
+	page := docFromString(t, buf.String())
+	if page.Find(`meta[name="robots"][content="noindex"]`).Length() != 1 || page.Find("h1").Length() != 1 {
+		t.Error("404 must be noindex and have one h1")
+	}
+
+	buf.Reset()
+	c := cat.BySlug["caches"]
+	requireNoErr(t, execTemplate(&buf, "category-index.tmpl.html",
+		CategoryPage{Category: c, RelatedCategories: cat.RelatedCategories(c)}), "category should be rendered")
+	if docFromString(t, buf.String()).Find(`.related-cats a[href="/database/"]`).Length() != 1 {
+		t.Error("category page must link to its parent")
 	}
 }

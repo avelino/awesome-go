@@ -2,23 +2,21 @@
 <html lang="en">
 <head>
 {{template "head-common" .}}
-    <title>{{.Title}} - Awesome Go</title>
-    <meta name="description" content="{{if .Description}}{{.Description}} - {{end}}Curated list of awesome Go {{.Title}} libraries and tools.">
-    <meta name="keywords" content="{{.Title}}, golang, go, awesome-go, go libraries">
+    <title>{{categoryTitle .Category}}</title>
+    <meta name="description" content="{{categoryDescription .Category}}">
 
     <!-- Open Graph -->
-    <meta property="og:title" content="{{.Title}} - Awesome Go">
-    <meta property="og:type" content="article">
+    <meta property="og:title" content="{{categoryTitle .Category}}">
+    <meta property="og:type" content="website">
     <meta property="og:url" content="https://awesome-go.com/{{.Slug}}/">
-    <meta property="og:image" content="https://awesome-go.com/assets/logo.png">
-    <meta property="og:description" content="{{if .Description}}{{.Description}} - {{end}}Awesome Go">
+    <meta property="og:description" content="{{categoryDescription .Category}}">
     <meta property="og:site_name" content="Awesome Go">
 
     <!-- Twitter -->
-    <meta name="twitter:card" content="summary">
-    <meta name="twitter:title" content="{{.Title}} - Awesome Go">
-    <meta name="twitter:description" content="{{if .Description}}{{.Description}}{{else}}Curated list of awesome Go {{.Title}} libraries and tools.{{end}}">
+    <meta name="twitter:title" content="{{categoryTitle .Category}}">
+    <meta name="twitter:description" content="{{categoryDescription .Category}}">
 
+{{template "social-image" .}}
     <link rel="canonical" href="https://awesome-go.com/{{.Slug}}/">
 
     <script type="application/ld+json">{{.JSONLD}}</script>
@@ -37,8 +35,8 @@
 
         <header class="page-head">
             <h1>{{.Title}}</h1>
-            {{with .Description}}<p class="page-desc">{{.}}</p>{{end}}
-            <p class="page-count">{{.Total}} packages</p>
+            <p class="page-desc">{{categoryDefinition .Category}}</p>
+            <p class="page-count">{{if isResource .Slug}}{{countLabel .Total "resource"}}{{else}}{{countLabel .Total "package"}}{{end}}</p>
         </header>
 
         {{if .Children}}
@@ -53,14 +51,26 @@
         {{end}}
 
         {{if .Links}}
-        <section class="main-col" aria-label="Packages">
+        <section class="main-col" aria-labelledby="packages-title">
+            <h2 id="packages-title" class="section-title">{{if isResource .Slug}}Resources{{else}}Packages{{end}}</h2>
 {{template "controls" .}}
-            <p class="result-line"><span id="result-count" aria-live="polite">{{len .Links}} packages</span></p>
+            <p class="result-line"><span id="result-count" aria-live="polite">{{countLabel (len .Links) "package"}}</span></p>
             <ul id="package-grid" class="category-list card-grid">
                 {{range .Links}}{{template "card" .}}{{end}}
             </ul>
             <p id="empty-state" class="empty" hidden>No packages match the selected filters.</p>
         </section>
+        {{end}}
+
+        {{if .RelatedCategories}}
+        <nav class="subcats related-cats" aria-labelledby="related-cats-title">
+            <h2 id="related-cats-title" class="subcats-title">Related categories</h2>
+            <ul>
+                {{range .RelatedCategories}}
+                <li><a class="subcat" href="/{{.Slug}}/">{{.Title}} <span class="count">{{.Total}}</span></a></li>
+                {{end}}
+            </ul>
+        </nav>
         {{end}}
 
         <a href="/" class="back-link">&larr; All categories</a>

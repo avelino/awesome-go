@@ -474,3 +474,10 @@ kbd {
 @media (min-width: 1024px) {
   .snippet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Home FAQ and 404 page */
+.faq { margin-top: 2rem; margin-bottom: 2rem; }
+.faq h3 { margin: 1.25rem 0 0.25rem; font-size: 1rem; }
+.faq p { margin: 0; max-width: 70ch; }
+.related-cats { margin-top: 2rem; }
+.not-found-links { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0; list-style: none; }

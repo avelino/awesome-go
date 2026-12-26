@@ -49,6 +49,7 @@ const readmePath = "README.md"
 var staticFiles = []string{
 	"tmpl/assets",
 	"tmpl/robots.txt",
+	"tmpl/assets/favicon/favicon.ico", // browsers ask for /favicon.ico
 }
 
 // Templates
@@ -65,7 +66,13 @@ var templateFuncs = template.FuncMap{
 	"monogram":    monogram,
 	"compact":     compact,
 	"isoDate":     isoDate,
-	"statusLabel": statusLabel,
+	"statusLabel": catalog.StatusLabel,
+
+	"categoryTitle":       seo.CategoryTitle,
+	"categoryDescription": seo.CategoryDescription,
+	"categoryDefinition":  seo.CategoryDefinition,
+	"isResource":          seo.IsResourceCategory,
+	"countLabel":          seo.CountLabel,
 }
 
 // monogram is the upper-cased first letter of s, "?" when there is none.
@@ -101,20 +108,6 @@ func isoDate(t time.Time) string {
 	return t.Format("2006-01-02")
 }
 
-func statusLabel(status string) string {
-	switch status {
-	case catalog.StatusActive:
-		return "Active"
-	case catalog.StatusQuiet:
-		return "Quiet"
-	case catalog.StatusStale:
-		return "Stale"
-	case catalog.StatusArchived:
-		return "Archived"
-	}
-	return "Unknown"
-}
-
 // Page models handed to the templates.
 
 // Stats are the numbers shown on the home page.
@@ -133,24 +126,36 @@ type IndexPage struct {
 	Featured      []Link
 	Recent        []*Project
 	Sponsors      template.HTML
+	Title         string
+	Definition    string
+	FAQ           []seo.QA
 }
 
 // CategoryPage is the data of a category page.
 type CategoryPage struct {
 	*Category
-	ParentCat *Category
-	JSONLD    any
+	ParentCat         *Category
+	RelatedCategories []*Category
+	JSONLD            any
 }
 
 // ProjectPage is the data of a project page.
 type ProjectPage struct {
 	*Project
-	JSONLD any
+	PageTitle       string
+	MetaDescription string
+	JSONLD          any
 }
 
 // NewPage is the data of the recently added page.
 type NewPage struct {
-	Items []*Project
+	Items  []*Project
+	JSONLD any
+}
+
+// NotFoundPage is the data of the 404 page.
+type NotFoundPage struct {
+	Popular []*Category
 }
 
 const (
@@ -158,6 +163,14 @@ const (
 	recentCount   = 30
 	recentOnHome  = 8
 )
+
+// Titles of the pages that have a fixed one, which project pages must not reuse.
+var staticTitles = []string{
+	"New & trending Go packages - Awesome Go",
+	"Agentic: connect coding assistants to Awesome Go - Awesome Go",
+	"Compare Go packages - Awesome Go",
+	"Page not found | Awesome Go",
+}
 
 // chipSlugs are the popular categories shown as chips on the home page.
 var chipSlugs = []string{"orm", "logging", "command-line", "testing", "messaging", "artificial-intelligence"}
@@ -206,15 +219,16 @@ func buildStaticSite() error {
 	}{
 		{"index", func() error { return renderIndexPage(doc, cat, recent, listStars) }},
 		{"categories", func() error { return renderCategories(cat) }},
-		{"projects", func() error { return renderProjects(cat.Projects) }},
+		{"projects", func() error { return renderProjects(cat) }},
 		{"new page", func() error { return renderNewPage(recent) }},
 		{"compare page", renderComparePage},
-		{"ai page", func() error {
-			return writeOut("ai/index.html", func(w io.Writer) error { return execTemplate(w, "ai.tmpl.html", nil) })
-		}},
+		{"ai page", renderAIPage},
+		{"404 page", func() error { return renderNotFoundPage(cat) }},
 		{"sitemap", func() error { return writeOut("sitemap.xml", sitemapWriter(cat, now)) }},
 		{"redirects", func() error { return writeOut("_redirects", redirectsWriter(cat)) }},
-		{"llms.txt", func() error { return writeOut("llms.txt", func(w io.Writer) error { return geo.WriteLLMs(w, cat) }) }},
+		{"llms.txt", func() error {
+			return writeOut("llms.txt", func(w io.Writer) error { return geo.WriteLLMs(w, cat, now) })
+		}},
 		{"llms-full.txt", func() error {
 			return writeOut("llms-full.txt", func(w io.Writer) error { return geo.WriteLLMsFull(w, cat) })
 		}},
@@ -347,8 +361,13 @@ func renderIndex(w io.Writer, page IndexPage) error {
 func buildIndexPage(doc *goquery.Document, cat *catalog.Catalog, recent []*Project, listStars int) IndexPage {
 	top := cat.TopLevel()
 
+	faq := seo.FAQ(len(cat.Projects), len(cat.Categories))
+
 	page := IndexPage{
-		JSONLD: seo.HomeJSONLD(top),
+		JSONLD:     seo.HomeJSONLD(top, faq),
+		Title:      homeTitle(len(cat.Projects)),
+		Definition: cat.Definition(),
+		FAQ:        faq,
 		Stats: Stats{
 			Packages:   len(cat.Projects),
 			Categories: len(cat.Categories),
@@ -360,14 +379,21 @@ func buildIndexPage(doc *goquery.Document, cat *catalog.Catalog, recent []*Proje
 	if listStars > 0 {
 		page.Stats.ListStars = compact(listStars)
 	}
-	for _, slug := range chipSlugs {
-		if c := cat.BySlug[slug]; c != nil {
-			page.Chips = append(page.Chips, c)
-		}
-	}
+	page.Chips = popularCategories(cat)
 	page.Recent = recent[:min(recentOnHome, len(recent))]
 
 	return page
+}
+
+// popularCategories returns the categories of chipSlugs that exist.
+func popularCategories(cat *catalog.Catalog) []*Category {
+	var popular []*Category
+	for _, slug := range chipSlugs {
+		if c := cat.BySlug[slug]; c != nil {
+			popular = append(popular, c)
+		}
+	}
+	return popular
 }
 
 // featured returns the n most starred projects as list entries. Projects
@@ -411,8 +437,9 @@ func sponsorsHTML(doc *goquery.Document) template.HTML {
 func renderCategories(cat *catalog.Catalog) error {
 	for _, category := range cat.Categories {
 		page := CategoryPage{
-			Category:  category,
-			ParentCat: cat.BySlug[category.Parent],
+			Category:          category,
+			ParentCat:         cat.BySlug[category.Parent],
+			RelatedCategories: cat.RelatedCategories(category),
 		}
 		page.JSONLD = seo.CategoryJSONLD(category, page.ParentCat)
 
@@ -453,25 +480,60 @@ func parseRepoURL(rawURL string) (host, owner, repo string, ok bool) {
 
 // renderProject renders the project page to w.
 func renderProject(w io.Writer, p *Project) error {
-	return execTemplate(w, "project.tmpl.html", ProjectPage{Project: p, JSONLD: seo.ProjectJSONLD(p)})
+	return renderProjectTitled(w, p, seo.PackageTitles([]*Project{p}, nil)[p.Slug])
 }
 
-func renderProjects(projects []*Project) error {
-	for _, p := range projects {
+func renderProjectTitled(w io.Writer, p *Project, title string) error {
+	return execTemplate(w, "project.tmpl.html", ProjectPage{
+		Project:         p,
+		PageTitle:       title,
+		MetaDescription: seo.PackageDescription(p),
+		JSONLD:          seo.ProjectJSONLD(p),
+	})
+}
+
+// reservedTitles are the titles of every page that is not a project page.
+func reservedTitles(cat *catalog.Catalog) []string {
+	titles := append([]string{homeTitle(len(cat.Projects))}, staticTitles...)
+	for _, c := range cat.Categories {
+		titles = append(titles, seo.CategoryTitle(c))
+	}
+	return titles
+}
+
+func homeTitle(packages int) string {
+	return fmt.Sprintf("Awesome Go: %d Curated Go Libraries and Frameworks", packages)
+}
+
+func renderProjects(cat *catalog.Catalog) error {
+	titles := seo.PackageTitles(cat.Projects, reservedTitles(cat))
+	for _, p := range cat.Projects {
 		path := filepath.Join(outDir, p.CategorySlug, p.Slug, "index.html")
-		err := writeFile(path, func(w io.Writer) error { return renderProject(w, p) })
+		err := writeFile(path, func(w io.Writer) error { return renderProjectTitled(w, p, titles[p.Slug]) })
 		if err != nil {
 			return fmt.Errorf("project %s: %w", p.Slug, err)
 		}
 	}
 
-	fmt.Printf("Rendered %d project pages\n", len(projects))
+	fmt.Printf("Rendered %d project pages\n", len(cat.Projects))
 	return nil
 }
 
 func renderNewPage(recent []*Project) error {
 	return writeOut("new/index.html", func(w io.Writer) error {
-		return execTemplate(w, "new.tmpl.html", NewPage{Items: recent})
+		return execTemplate(w, "new.tmpl.html", NewPage{Items: recent, JSONLD: seo.NewPageJSONLD(recent)})
+	})
+}
+
+func renderAIPage() error {
+	return writeOut("ai/index.html", func(w io.Writer) error {
+		return execTemplate(w, "ai.tmpl.html", struct{ JSONLD any }{seo.AIPageJSONLD()})
+	})
+}
+
+func renderNotFoundPage(cat *catalog.Catalog) error {
+	return writeOut("404.html", func(w io.Writer) error {
+		return execTemplate(w, "404.tmpl.html", NotFoundPage{Popular: popularCategories(cat)})
 	})
 }
 

@@ -18,12 +18,17 @@ jobs:
     name: Make and Deploy site
     runs-on: ubuntu-latest
     environment: netlify
-    container: golang:1.27.4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Full history so pkg/gitlog can date new README entries.
           fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
       - name: Get dependencies
         run: go mod download
       - name: Restore GitHub metadata cache
@@ -37,17 +42,51 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: deploy awesome-go.com
-        uses: nwtgck/actions-netlify@d22a32a27c918fe470bbc562e984f80ec48c2668 # v4.0.0
-        with:
-          publish-dir: "./out"
-          functions-dir: "./netlify/functions"
-          production-branch: main
-          production-deploy: true
-          enable-pull-request-comment: false
-          enable-commit-comment: false
-          enable-commit-status: false
-          overwrites-pull-request-comment: false
+        # --no-build: the site is already in out/, and netlify.toml only has a
+        # placeholder build command and a build plugin.
+        run: >-
+          npx --yes netlify-cli@27.33.0 deploy --prod --no-build
+          --dir=out --functions=netlify/functions --site="$NETLIFY_SITE_ID"
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
         timeout-minutes: 10
+      - name: Verify /mcp
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+
+          # check ID REQUEST FILTER: POST a JSON-RPC request and retry while the
+          # new deploy propagates.
+          check() {
+            local id="$1" request="$2" filter="$3" status attempt
+            for attempt in 1 2 3 4 5 6; do
+              : > "$body"
+              status="$(curl --silent --show-error --max-time 20 \
+                --output "$body" --write-out '%{http_code}' \
+                --header 'Content-Type: application/json' \
+                --header 'Accept: application/json, text/event-stream' \
+                --data "$request" \
+                https://awesome-go.com/mcp)" || true
+              if [[ "$status" == "200" ]] && jq --exit-status --argjson id "$id" \
+                ".jsonrpc == \"2.0\" and .id == \$id and (has(\"error\") | not) and ($filter)" \
+                "$body" > /dev/null; then
+                return 0
+              fi
+              echo "attempt $attempt for request $id failed with HTTP $status"
+              if (( attempt < 6 )); then
+                sleep 10
+              fi
+            done
+            echo "::error::/mcp check failed for request $id with HTTP $status"
+            cat "$body"
+            return 1
+          }
+
+          check 1 '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"site-deploy","version":"1.0.0"}}}' \
+            '.result.serverInfo != null'
+          check 2 '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            '(.result.tools | type == "array" and length > 0)'

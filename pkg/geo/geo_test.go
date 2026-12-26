@@ -163,8 +163,22 @@ func TestWriteCategoriesJSON(t *testing.T) {
 	}
 }
 
+func TestWriteLLMsSections(t *testing.T) {
+	build := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
+	out := render(t, func(b *bytes.Buffer) error { return WriteLLMs(b, testCatalog(), build) })
+	for _, want := range []string{
+		"## About", "Built on 2026-01-31.", "## Curation criteria", "## Status labels", "- Quiet: ",
+		"## Pages", "(https://awesome-go.com/ai/)", "## Machine-readable data", "## Categories",
+		"## Source", "blob/main/CONTRIBUTING.md",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("llms.txt misses %q", want)
+		}
+	}
+}
+
 func TestWriteLLMs(t *testing.T) {
-	out := render(t, func(b *bytes.Buffer) error { return WriteLLMs(b, testCatalog()) })
+	out := render(t, func(b *bytes.Buffer) error { return WriteLLMs(b, testCatalog(), time.Time{}) })
 
 	for _, want := range []string{
 		"# Awesome Go\n\n> ",
@@ -191,7 +205,7 @@ func TestWriteLLMs(t *testing.T) {
 		t.Error("categories are not in README order")
 	}
 
-	again := render(t, func(b *bytes.Buffer) error { return WriteLLMs(b, testCatalog()) })
+	again := render(t, func(b *bytes.Buffer) error { return WriteLLMs(b, testCatalog(), time.Time{}) })
 	if again != out {
 		t.Error("output is not deterministic")
 	}
@@ -265,7 +279,7 @@ func TestHostileTitles(t *testing.T) {
 	c.Categories[0].Description = evil
 	c.Categories[0].Links[0].Title = evil
 
-	llms := render(t, func(b *bytes.Buffer) error { return WriteLLMs(b, c) })
+	llms := render(t, func(b *bytes.Buffer) error { return WriteLLMs(b, c, time.Time{}) })
 	full := render(t, func(b *bytes.Buffer) error { return WriteLLMsFull(b, c) })
 	for name, out := range map[string]string{"llms": llms, "full": full} {
 		if strings.Contains(out, "\n[x]") || strings.Contains(out, "\x00") {
@@ -378,7 +392,7 @@ func TestWriteErrors(t *testing.T) {
 	c := testCatalog()
 	recent := c.Projects
 	writers := map[string]func(*failWriter) error{
-		"llms":       func(w *failWriter) error { return WriteLLMs(w, c) },
+		"llms":       func(w *failWriter) error { return WriteLLMs(w, c, time.Time{}) },
 		"llms-full":  func(w *failWriter) error { return WriteLLMsFull(w, c) },
 		"packages":   func(w *failWriter) error { return WritePackagesJSON(w, c) },
 		"categories": func(w *failWriter) error { return WriteCategoriesJSON(w, c) },
