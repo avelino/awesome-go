@@ -204,6 +204,16 @@ describe("transport", () => {
     assert.equal(msg.error.code, -32600);
   });
 
+  it("answers a batch of 20 and rejects a larger one with a single -32600", async () => {
+    const batch = (n: number) => Array.from({ length: n }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "ping" }));
+    assert.equal((await (await post(batch(20))).json()).length, 20);
+
+    const msg = await (await post(batch(21))).json();
+    assert.ok(!Array.isArray(msg));
+    assert.equal(msg.error.code, -32600);
+    assert.match(msg.error.message, /20/);
+  });
+
   for (const [label, body] of [
     ["a number", "42"],
     ["a string", '"hello"'],
@@ -340,6 +350,16 @@ describe("search_packages", () => {
   it("requires every term to match", async () => {
     assert.deepEqual(titles(await ok("search_packages", { query: "http router" })), ["Chi"]);
     assert.equal((await ok("search_packages", { query: "http zzzunknown" })).total, 0);
+  });
+
+  it("counts a repeated term once", async () => {
+    const once = await ok("search_packages", { query: "http router" });
+    assert.deepEqual(await ok("search_packages", { query: "http router http  ROUTER" }), once);
+  });
+
+  it("rejects a query above 256 characters", async () => {
+    await ok("search_packages", { query: "g ".repeat(128) });
+    assert.match(await fails("search_packages", { query: "g ".repeat(129) }), /256/);
   });
 
   it("ranks title matches above description matches", async () => {
