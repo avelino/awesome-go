@@ -136,3 +136,14 @@ func TestIDGeneratorPutOnZeroValue(t *testing.T) {
 		t.Errorf("Generate() after Put = %q, want %q", got, "tools-1")
 	}
 }
+
+func TestToHTMLKeepsImageAlt(t *testing.T) {
+	out, err := ToHTML([]byte(`<img src="https://example.local/x.png" alt="Tool | Product Hunt">
+<img src="https://example.local/y.png" alt='"><script>alert(1)</script>'>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(out); !strings.Contains(s, `alt="Tool | Product Hunt"`) || strings.Contains(s, "<script") {
+		t.Errorf("unexpected output: %s", s)
+	}
+}

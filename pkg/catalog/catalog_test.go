@@ -293,3 +293,28 @@ func TestNilSafeProjectHelpers(t *testing.T) {
 		t.Errorf("link = %+v", l)
 	}
 }
+
+func TestRelatedCategories(t *testing.T) {
+	var top []*Category
+	c := &Catalog{BySlug: map[string]*Category{}}
+	for _, s := range []string{"a", "b", "c", "d", "e", "f"} {
+		top = append(top, &Category{Slug: s})
+	}
+	child := &Category{Slug: "a1", Parent: "a"}
+	sibling := &Category{Slug: "a2", Parent: "a"}
+	top[0].Children = []*Category{child, sibling}
+	c.Categories = append(append([]*Category{}, top...), child, sibling)
+	for _, cat := range c.Categories {
+		c.BySlug[cat.Slug] = cat
+	}
+
+	for slug, want := range map[string]string{"a": "a1,a2", "a1": "a,a2", "d": "b,c,e,f", "f": "d,e"} {
+		var got []string
+		for _, r := range c.RelatedCategories(c.BySlug[slug]) {
+			got = append(got, r.Slug)
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("RelatedCategories(%s) = %v, want %s", slug, got, want)
+		}
+	}
+}

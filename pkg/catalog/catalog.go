@@ -307,7 +307,7 @@ func ExtractCategory(doc *goquery.Document, selector string) (*Category, error) 
 	cat := &Category{
 		Title:       title,
 		Slug:        slug.Generate(title),
-		Description: heading.NextFiltered("p").Text(),
+		Description: oneLine(heading.NextFiltered("p").Text()),
 		Level:       level,
 		heading:     heading,
 	}
@@ -366,7 +366,7 @@ func headingLevel(s *goquery.Selection) int {
 func linkFromLi(li *goquery.Selection) Link {
 	a := li.Find("a").First()
 	href, _ := a.Attr("href")
-	return Link{Title: a.Text(), URL: href, Description: li.Text()}
+	return Link{Title: oneLine(a.Text()), URL: href, Description: oneLine(li.Text())}
 }
 
 // LegacyLinks returns the links the old generator listed for a heading: every
@@ -521,4 +521,58 @@ func (p *Project) Link() Link {
 		ProjectCategorySlug: p.CategorySlug,
 		Project:             p,
 	}
+}
+
+// oneLine collapses all whitespace, newlines included, into single spaces.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// DefinitionSentence is the one-sentence description of the list.
+func DefinitionSentence(packages, categories int) string {
+	return fmt.Sprintf("Awesome Go is a curated list of %d Go frameworks, libraries and software, organized in %d categories.",
+		packages, categories)
+}
+
+// Definition is DefinitionSentence with the counts of the catalog.
+func (c *Catalog) Definition() string {
+	return DefinitionSentence(len(c.Projects), len(c.Categories))
+}
+
+// neighbors is how many top-level categories are suggested on each side of a
+// category that has no parent and no children.
+const neighbors = 2
+
+// RelatedCategories lists the categories next to cat in the hierarchy: its
+// parent, its children and its siblings. A top-level category without children
+// gets its neighbors in README order instead.
+func (c *Catalog) RelatedCategories(cat *Category) []*Category {
+	var related []*Category
+	seen := map[string]bool{cat.Slug: true}
+	add := func(list ...*Category) {
+		for _, o := range list {
+			if o != nil && !seen[o.Slug] {
+				seen[o.Slug] = true
+				related = append(related, o)
+			}
+		}
+	}
+
+	parent := c.BySlug[cat.Parent]
+	add(parent)
+	add(cat.Children...)
+	if parent != nil {
+		add(parent.Children...)
+	} else if len(cat.Children) == 0 {
+		add(neighborsOf(c.TopLevel(), cat.Slug)...)
+	}
+
+	return related
+}
+
+func neighborsOf(list []*Category, slug string) []*Category {
+	for i, o := range list {
+		if o.Slug == slug {
+			return list[max(i-neighbors, 0):min(i+neighbors+1, len(list))]
+		}
+	}
+	return nil
 }

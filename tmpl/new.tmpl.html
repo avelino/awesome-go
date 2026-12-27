@@ -16,17 +16,12 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://awesome-go.com/new/" />
     <meta
-      property="og:image"
-      content="https://awesome-go.com/assets/logo.png"
-    />
-    <meta
       property="og:description"
       content="The newest Go frameworks, libraries and tools added to Awesome Go, newest first."
     />
     <meta property="og:site_name" content="Awesome Go" />
 
     <!-- Twitter -->
-    <meta name="twitter:card" content="summary" />
     <meta
       name="twitter:title"
       content="New &amp; trending Go packages - Awesome Go"
@@ -36,6 +31,7 @@
       content="The newest Go frameworks, libraries and tools added to Awesome Go."
     />
 
+{{template "social-image" .}}
     <link rel="canonical" href="https://awesome-go.com/new/" />
     <link
       rel="alternate"
@@ -43,6 +39,7 @@
       title="Awesome Go - New packages"
       href="/new/feed.xml"
     />
+    <script type="application/ld+json">{{.JSONLD}}</script>
   </head>
   <body data-page="new">
     {{template "site-header" .}}

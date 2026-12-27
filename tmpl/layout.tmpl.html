@@ -10,6 +10,15 @@
     <link rel="manifest" href="/assets/favicon/manifest.json">
 {{end}}
 
+{{define "social-image"}}
+    <meta property="og:image" content="https://awesome-go.com/assets/og-default.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Awesome Go, a curated list of Go frameworks, libraries and software">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://awesome-go.com/assets/og-default.png">
+{{end}}
+
 {{define "site-header"}}
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="site-header">

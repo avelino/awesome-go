@@ -22,3 +22,7 @@ jobs:
       run: go test main_test.go main.go && go test ./pkg/...
     - name: Run CI script tests
       run: go test ./.github/scripts/...
+    - name: Check generated site SEO
+      env:
+        AWESOME_SKIP_FETCH: "1"
+      run: go run . && go run ./.github/scripts/seo-check out

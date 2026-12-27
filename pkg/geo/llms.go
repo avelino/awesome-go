@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/avelino/awesome-go/pkg/catalog"
@@ -11,18 +12,48 @@ import (
 
 const summaryLine = "A curated list of awesome Go frameworks, libraries and software."
 
+const repoURL = "https://github.com/avelino/awesome-go"
+
+// curationCriteria summarizes the quality standards of CONTRIBUTING.md.
+const curationCriteria = `## Curation criteria
+
+- At least 5 months of history since the first commit.
+- An open source license.
+- A go.mod file and at least one SemVer release (vX.Y.Z).
+- Documentation in English: README and pkg.go.dev doc comments.
+- Test coverage of at least 80%, or 90% for data related packages, when testable.
+- Actively maintained, or issues and pull requests answered within about 2 weeks.
+`
+
 // WriteLLMs writes llms.txt: a short Markdown guide to the site with links
 // to the machine-readable data and to every category.
-func WriteLLMs(w io.Writer, c *catalog.Catalog) error {
+func WriteLLMs(w io.Writer, c *catalog.Catalog, build time.Time) error {
 	var b strings.Builder
 
 	b.WriteString("# Awesome Go\n\n")
 	b.WriteString("> " + summaryLine + "\n\n")
-	b.WriteString("Awesome Go is a curated list of Go frameworks, libraries and software. " +
-		"The site is generated from the README.md of https://github.com/avelino/awesome-go " +
-		"and is community curated: every entry is added by pull request.\n\n")
+	b.WriteString("## About\n\n")
+	fmt.Fprintf(&b, "%s The site is generated from the README.md of %s and is community curated: "+
+		"every entry is added by pull request. Built on %s.\n\n",
+		c.Definition(), repoURL, build.UTC().Format("2006-01-02"))
 
-	b.WriteString("## Machine-readable data\n\n")
+	b.WriteString(curationCriteria)
+
+	b.WriteString("\n## Status labels\n\n")
+	for _, s := range catalog.Statuses {
+		fmt.Fprintf(&b, "- %s: %s.\n", s.Label, s.Meaning)
+	}
+
+	b.WriteString("\n## Pages\n\n")
+	for _, p := range []struct{ title, path, desc string }{
+		{"Home", "/", "search and browse the catalog"},
+		{"New packages", "/new/", "recently added packages"},
+		{"For AI agents", "/ai/", "MCP server setup and data endpoints"},
+	} {
+		fmt.Fprintf(&b, "- [%s](%s%s): %s\n", p.title, catalog.BaseURL, p.path, p.desc)
+	}
+
+	b.WriteString("\n## Machine-readable data\n\n")
 	for _, d := range []struct{ title, path, desc string }{
 		{"Full catalog", "/llms-full.txt", "every category and package in Markdown"},
 		{"Packages JSON", "/api/packages.json", "all packages with repository metadata"},
@@ -39,6 +70,10 @@ func WriteLLMs(w io.Writer, c *catalog.Catalog) error {
 		fmt.Fprintf(&b, "%s- [%s](%s/%s/): %s\n",
 			indent(cat), mdText(cat.Title), catalog.BaseURL, cat.Slug, plural(cat.Total(), "package"))
 	}
+
+	b.WriteString("\n## Source\n\n")
+	fmt.Fprintf(&b, "- [GitHub repository](%s): README.md and site generator\n", repoURL)
+	fmt.Fprintf(&b, "- [Contribution guidelines](%s/blob/main/CONTRIBUTING.md): how entries are accepted\n", repoURL)
 
 	return write(w, b.String())
 }

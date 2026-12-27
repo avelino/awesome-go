@@ -26,12 +26,53 @@ type searchAction struct {
 	QueryInput string `json:"query-input"`
 }
 
+type reference struct {
+	ID string `json:"@id"`
+}
+
+type organization struct {
+	Type        string   `json:"@type"`
+	ID          string   `json:"@id"`
+	Name        string   `json:"name"`
+	URL         string   `json:"url"`
+	Logo        string   `json:"logo"`
+	Description string   `json:"description"`
+	SameAs      []string `json:"sameAs"`
+}
+
+type answer struct {
+	Type string `json:"@type"`
+	Text string `json:"text"`
+}
+
+type question struct {
+	Type           string `json:"@type"`
+	Name           string `json:"name"`
+	AcceptedAnswer answer `json:"acceptedAnswer"`
+}
+
+type faqPage struct {
+	Type       string     `json:"@type"`
+	MainEntity []question `json:"mainEntity"`
+}
+
+type webPage struct {
+	Type        string    `json:"@type"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	URL         string    `json:"url"`
+	IsPartOf    webSite   `json:"isPartOf"`
+	MainEntity  *itemList `json:"mainEntity,omitempty"`
+}
+
 type webSite struct {
 	Type            string        `json:"@type"`
 	Name            string        `json:"name"`
 	URL             string        `json:"url"`
 	Description     string        `json:"description,omitempty"`
 	PotentialAction *searchAction `json:"potentialAction,omitempty"`
+	Publisher       *reference    `json:"publisher,omitempty"`
+	InLanguage      string        `json:"inLanguage,omitempty"`
 }
 
 type listItem struct {
@@ -95,10 +136,12 @@ func site() webSite {
 
 func categoryURL(slug string) string { return catalog.BaseURL + "/" + slug + "/" }
 
+const organizationID = homeURL + "#organization"
+
 // HomeJSONLD returns the JSON-LD document of the home page: the WebSite with
-// its search action and the list of top-level categories. The value is meant
-// for html/template, which encodes it safely.
-func HomeJSONLD(top []*catalog.Category) any {
+// its search action, the publisher, the list of top-level categories and the
+// FAQ. The value is meant for html/template, which encodes it safely.
+func HomeJSONLD(top []*catalog.Category, faq []QA) any {
 	ws := site()
 	ws.Description = siteTagline
 	ws.PotentialAction = &searchAction{
@@ -116,7 +159,31 @@ func HomeJSONLD(top []*catalog.Category) any {
 			newListItem(len(list.ItemListElement)+1, c.Title, categoryURL(c.Slug)))
 	}
 
-	return graph{Context: schemaContext, Graph: []any{ws, list}}
+	ws.Publisher = &reference{ID: organizationID}
+	ws.InLanguage = "en"
+	org := organization{
+		Type:        "Organization",
+		ID:          organizationID,
+		Name:        siteName,
+		URL:         homeURL,
+		Logo:        catalog.BaseURL + "/assets/logo.png",
+		Description: siteTagline,
+		SameAs:      []string{"https://github.com/avelino/awesome-go"},
+	}
+
+	nodes := []any{ws, org, list}
+	if len(faq) > 0 {
+		page := faqPage{Type: "FAQPage", MainEntity: make([]question, 0, len(faq))}
+		for _, q := range faq {
+			page.MainEntity = append(page.MainEntity, question{
+				Type: "Question", Name: q.Question,
+				AcceptedAnswer: answer{Type: "Answer", Text: q.Answer},
+			})
+		}
+		nodes = append(nodes, page)
+	}
+
+	return graph{Context: schemaContext, Graph: nodes}
 }
 
 // CategoryJSONLD returns the JSON-LD document of a category page. parent is
@@ -126,7 +193,7 @@ func CategoryJSONLD(c, parent *catalog.Category) any {
 	if parent != nil {
 		crumbs = append(crumbs, newCrumb(len(crumbs)+1, parent.Title, categoryURL(parent.Slug)))
 	}
-	crumbs = append(crumbs, newCrumb(len(crumbs)+1, c.Title, ""))
+	crumbs = append(crumbs, newCrumb(len(crumbs)+1, c.Title, categoryURL(c.Slug)))
 
 	items := make([]listItem, 0, len(c.Links))
 	for i, l := range c.Links {
@@ -170,11 +237,54 @@ func ProjectJSONLD(p *catalog.Project) any {
 		}
 	}
 
-	crumbs := breadcrumbList{Type: "BreadcrumbList", ItemListElement: []listItem{
-		newCrumb(1, "Home", homeURL),
-		newCrumb(2, p.CategoryTitle, categoryURL(p.CategorySlug)),
-		newCrumb(3, p.Title, ""),
-	}}
+	trail := []listItem{newCrumb(1, "Home", homeURL)}
+	if p.ParentSlug != "" {
+		trail = append(trail, newCrumb(len(trail)+1, p.ParentTitle, categoryURL(p.ParentSlug)))
+	}
+	trail = append(trail, newCrumb(len(trail)+1, p.CategoryTitle, categoryURL(p.CategorySlug)))
+	trail = append(trail, newCrumb(len(trail)+1, p.Title, ""))
+	crumbs := breadcrumbList{Type: "BreadcrumbList", ItemListElement: trail}
 
 	return graph{Context: schemaContext, Graph: []any{code, crumbs}}
+}
+
+// pageCrumbs is the breadcrumb of a page directly below the home page.
+func pageCrumbs(name, url string) breadcrumbList {
+	return breadcrumbList{Type: "BreadcrumbList", ItemListElement: []listItem{
+		newCrumb(1, "Home", homeURL),
+		newCrumb(2, name, url),
+	}}
+}
+
+// NewPageJSONLD returns the JSON-LD document of the recently added page.
+func NewPageJSONLD(recent []*catalog.Project) any {
+	url := catalog.BaseURL + "/new/"
+	list := &itemList{Type: "ItemList", ItemListElement: make([]listItem, 0, len(recent))}
+	for i, p := range recent {
+		list.ItemListElement = append(list.ItemListElement, newListItem(i+1, p.Title, p.CanonicalURL()))
+	}
+	page := webPage{
+		Type:        "CollectionPage",
+		Name:        "New and trending Go packages",
+		Description: "Go packages recently added to Awesome Go.",
+		URL:         url,
+		IsPartOf:    site(),
+		MainEntity:  list,
+	}
+
+	return graph{Context: schemaContext, Graph: []any{page, pageCrumbs("New & trending", url)}}
+}
+
+// AIPageJSONLD returns the JSON-LD document of the page about the MCP server.
+func AIPageJSONLD() any {
+	url := catalog.BaseURL + "/ai/"
+	page := webPage{
+		Type:        "WebPage",
+		Name:        "Connect coding assistants to Awesome Go",
+		Description: "How to use the Awesome Go MCP endpoint and machine-readable data.",
+		URL:         url,
+		IsPartOf:    site(),
+	}
+
+	return graph{Context: schemaContext, Graph: []any{page, pageCrumbs("For AI agents", url)}}
 }

@@ -99,7 +99,7 @@ func names(t *testing.T, list map[string]any) []string {
 
 func TestHomeJSONLD(t *testing.T) {
 	c := testCatalog()
-	m := asMap(t, HomeJSONLD(append(c.TopLevel(), nil)))
+	m := asMap(t, HomeJSONLD(append(c.TopLevel(), nil), nil))
 
 	if m["@context"] != "https://schema.org" {
 		t.Errorf("@context = %v", m["@context"])
@@ -126,7 +126,7 @@ func TestHomeJSONLD(t *testing.T) {
 }
 
 func TestHomeJSONLDNoCategories(t *testing.T) {
-	list := graphNode(t, asMap(t, HomeJSONLD(nil)), "ItemList")
+	list := graphNode(t, asMap(t, HomeJSONLD(nil, nil)), "ItemList")
 	if _, ok := list["itemListElement"].([]any); !ok {
 		t.Errorf("itemListElement must be an array, got %v", list["itemListElement"])
 	}
@@ -164,8 +164,8 @@ func TestCategoryJSONLD(t *testing.T) {
 	if crumbs[1].(map[string]any)["item"] != "https://awesome-go.com/web-frameworks/" {
 		t.Errorf("parent crumb = %v", crumbs[1])
 	}
-	if _, has := crumbs[2].(map[string]any)["item"]; has {
-		t.Errorf("last crumb must not have an item: %v", crumbs[2])
+	if crumbs[2].(map[string]any)["item"] != "https://awesome-go.com/routers/" {
+		t.Errorf("last crumb = %v", crumbs[2])
 	}
 
 	var urls []string
@@ -234,7 +234,7 @@ func TestJSONLDInHTMLTemplate(t *testing.T) {
 	for name, doc := range map[string]any{
 		"project":  ProjectJSONLD(hostile),
 		"category": CategoryJSONLD(cat, nil),
-		"home":     HomeJSONLD([]*catalog.Category{cat}),
+		"home":     HomeJSONLD([]*catalog.Category{cat}, FAQ(1, 1)),
 	} {
 		var buf bytes.Buffer
 		if err := tmpl.Execute(&buf, doc); err != nil {

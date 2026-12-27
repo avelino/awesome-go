@@ -63,6 +63,9 @@ func newSanitizer() *bluemonday.Policy {
 	// their original form.
 	p.RequireNoFollowOnLinks(false)
 	p.AllowAttrs("align").Globally()
+	// The default pattern for alt rejects common punctuation such as "|". The
+	// value is still HTML-escaped.
+	p.AllowAttrs("alt").OnElements("img")
 	p.AllowAttrs("colspan", "rowspan").OnElements("td", "th")
 	p.AllowAttrs("cellpadding", "cellspacing", "border").OnElements("table")
 	return p

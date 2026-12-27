@@ -2,23 +2,21 @@
 <html lang="en">
 <head>
 {{template "head-common" .}}
-    <title>{{.Title}} - {{.CategoryTitle}} - Awesome Go</title>
-    <meta name="description" content="{{.Description}} - Curated Go library in {{.CategoryTitle}}.">
-    <meta name="keywords" content="{{.Title}}, {{.CategoryTitle}}, golang, go, awesome-go">
+    <title>{{.PageTitle}}</title>
+    <meta name="description" content="{{.MetaDescription}}">
 
     <!-- Open Graph -->
     <meta property="og:title" content="{{.Title}} - Awesome Go">
     <meta property="og:type" content="article">
     <meta property="og:url" content="{{.CanonicalURL}}">
-    <meta property="og:image" content="https://awesome-go.com/assets/logo.png">
-    <meta property="og:description" content="{{.Description}}">
+    <meta property="og:description" content="{{.MetaDescription}}">
     <meta property="og:site_name" content="Awesome Go">
 
     <!-- Twitter -->
-    <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="{{.Title}} - Awesome Go">
-    <meta name="twitter:description" content="{{.Description}}">
+    <meta name="twitter:description" content="{{.MetaDescription}}">
 
+{{template "social-image" .}}
     <link rel="canonical" href="{{.CanonicalURL}}">
 
     <script type="application/ld+json">{{.JSONLD}}</script>
@@ -45,7 +43,7 @@
                     {{with .OwnerRepo}}<p class="project-repo">{{.}}</p>{{end}}
                 </div>
             </div>
-            <p class="page-desc">{{.Description}}</p>
+            {{with .Description}}<p class="page-desc">{{.}}</p>{{end}}
             <div class="project-actions">
                 <a href="{{.URL}}" rel="nofollow noopener" target="_blank" class="btn btn-primary">
                     View Repository
