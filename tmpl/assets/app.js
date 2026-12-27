@@ -939,7 +939,7 @@
   }
 
   function onKeydown(e) {
-    if (e.defaultPrevented || typeof e.key !== "string") return;
+    if (e.isComposing || e.defaultPrevented || typeof e.key !== "string") return;
     if (
       (e.metaKey || e.ctrlKey) &&
       !e.altKey &&
