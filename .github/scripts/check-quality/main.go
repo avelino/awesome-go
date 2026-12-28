@@ -24,15 +24,13 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/avelino/awesome-go/.github/scripts/internal/prbody"
 )
 
 var (
-	reForgeLink   = regexp.MustCompile(`(?i)forge\s+link[^:]*:\s*(https?://(?:github\.com|gitlab\.com|bitbucket\.org)/\S+)`)
-	rePkgGoDev    = regexp.MustCompile(`(?i)pkg\.go\.dev:\s*(https?://pkg\.go\.dev/\S+)`)
-	reCoverage    = regexp.MustCompile(`(?im)coverage.*:\s*(https?://(?:coveralls\.io|(?:app\.)?codecov\.io)/[^\s)<>]+)`)
-	reHTMLComment = regexp.MustCompile(`(?s)<!--.*?-->|-->`)
-	reGithubRepo  = regexp.MustCompile(`^https?://github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$`)
-	reSemver      = regexp.MustCompile(`^v\d+\.\d+\.\d+`)
+	reGithubRepo = regexp.MustCompile(`^https?://github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$`)
+	reSemver     = regexp.MustCompile(`^v\d+\.\d+\.\d+`)
 )
 
 type prEvent struct {
@@ -64,11 +62,8 @@ type workflowsResponse struct {
 
 func main() {
 	event := readEvent()
-	body := event.PullRequest.Body
-
-	forgeLink := captureMatch(body, reForgeLink)
-	pkgLink := captureMatch(body, rePkgGoDev)
-	covLink := captureMatch(body, reCoverage)
+	links := prbody.Parse(event.PullRequest.Body)
+	pkgLink, covLink := links.PkgGoDev, links.Coverage
 
 	var (
 		critical     []string
@@ -81,11 +76,17 @@ func main() {
 	)
 
 	// --- Repo checks ---
-	if forgeLink == "" {
+	switch {
+	case len(links.Forge) == 0:
 		critical = append(critical, icon(false)+" **Repo link**: missing from PR body")
 		critical = append(critical, fix("Add the following to your PR description:", "```\nForge link: https://github.com/your-org/your-project\n```"))
 		criticalFail = true
-	} else {
+	case len(links.Forge) > 1:
+		critical = append(critical, fmt.Sprintf("%s **Repo link**: %d different forge links in PR body", icon(false), len(links.Forge)))
+		critical = append(critical, fix("Keep a single forge link in your PR description.", "Leave only the `Forge link:` line of the project added or removed by this PR."))
+		criticalFail = true
+	default:
+		forgeLink := links.Forge[0]
 		r := checkGithubRepo(forgeLink)
 		if !r.ok {
 			critical = append(critical, fmt.Sprintf("%s **Repo**: %s", icon(false), r.reason))
@@ -178,7 +179,7 @@ func main() {
 	comment := strings.Join(lines, "\n")
 
 	// --- Labels ---
-	if forgeLink == "" || pkgLink == "" {
+	if len(links.Forge) != 1 || pkgLink == "" {
 		labels = append(labels, "needs-info")
 	}
 	if !coverageOk {
@@ -210,17 +211,6 @@ func readEvent() prEvent {
 	}
 	_ = json.Unmarshal(data, &ev)
 	return ev
-}
-
-// --- Regex helpers ---
-
-func captureMatch(s string, re *regexp.Regexp) string {
-	s = reHTMLComment.ReplaceAllString(s, "")
-	m := re.FindStringSubmatch(s)
-	if len(m) < 2 {
-		return ""
-	}
-	return strings.TrimSpace(m[1])
 }
 
 // --- HTTP helpers ---
