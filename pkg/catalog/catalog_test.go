@@ -309,3 +309,83 @@ func TestNilSafeProjectHelpers(t *testing.T) {
 		t.Errorf("link = %+v", l)
 	}
 }
+
+// twoCategories renders a README with the categories "a" and "b" and their list items.
+func twoCategories(a, b string) string {
+	return `<h2 id="contents">Contents</h2>
+<ul><li><a href="#awesome-go">Awesome Go</a><ul><li><a href="#a">A</a></li><li><a href="#b">B</a></li></ul></li></ul>
+<h2 id="a">A</h2><ul>` + a + `</ul>
+<h2 id="b">B</h2><ul>` + b + `</ul>`
+}
+
+func item(url string) string { return `<li><a href="` + url + `">lib</a> - Lib.</li>` }
+
+func TestParseRejectsSlugCollision(t *testing.T) {
+	for _, tc := range []struct{ name, first, second string }{
+		{"github", "https://github.com/gin-gonic/gin", "https://github.com/gonic/gin-gin"},
+		{"gitlab nested group", "https://gitlab.com/group/sub/tool", "https://gitlab.com/groupsub/tool"},
+		{"unicode", "https://github.com/foo/café", "https://github.com/foo/cafe"},
+	} {
+		for placement, html := range map[string]string{
+			"same category":    twoCategories(item(tc.first)+item(tc.second), ""),
+			"other categories": twoCategories(item(tc.first), item(tc.second)),
+		} {
+			t.Run(tc.name+" "+placement, func(t *testing.T) {
+				doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				c, err := Parse(doc)
+				if err == nil {
+					t.Fatalf("expected a collision error, got projects %+v and redirects %+v", c.Projects, c.Redirects)
+				}
+				if c != nil {
+					t.Errorf("catalog = %+v, want nil", c)
+				}
+				for _, want := range []string{tc.first, tc.second} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("error %q does not name %s", err, want)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestParseRedirectsOnlyToTheSameRepository(t *testing.T) {
+	// Nested items are legacy links without a project page of their own.
+	nested := func(url string) string {
+		return `<li><a href="https://example.com/">doc</a><ul>` + item(url) + `</ul></li>`
+	}
+	c := parse(t, twoCategories(
+		item("https://github.com/gin-gonic/gin"),
+		nested("https://github.com/gonic/gin-gin")+nested("https://github.com/Gin-Gonic/Gin"),
+	))
+	want := Redirect{From: "/b/gin-gin-gonic-github/", To: "/a/gin-gin-gonic-github/", Code: 301}
+	if len(c.Redirects) != 1 || c.Redirects[0] != want {
+		t.Errorf("redirects = %+v, want only %+v", c.Redirects, want)
+	}
+
+	c = parse(t, twoCategories(
+		item("https://github.com/gin-gonic/gin"),
+		nested("https://github.com/gonic/gin-gin"),
+	))
+	if len(c.Redirects) != 0 {
+		t.Errorf("redirects = %+v, want none", c.Redirects)
+	}
+}
+
+func TestParseSameRepositorySharesProject(t *testing.T) {
+	c := parse(t, twoCategories(item("https://github.com/x/y"), item("https://github.com/X/Y")))
+
+	if len(c.Projects) != 1 {
+		t.Fatalf("projects = %+v, want one", c.Projects)
+	}
+	for _, cat := range []string{"a", "b"} {
+		link := c.BySlug[cat].Links[0]
+		if link.Project != c.Projects[0] || link.Path() != "/a/y-x-github/" {
+			t.Errorf("link in %s = %+v", cat, link)
+		}
+	}
+}
