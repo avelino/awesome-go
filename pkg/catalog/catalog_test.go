@@ -159,9 +159,25 @@ func TestParseWithoutCategories(t *testing.T) {
 	}
 }
 
+func TestParseSkipsCategoryWithoutSlug(t *testing.T) {
+	c := parse(t, `<h2 id="contents">Contents</h2>
+<ul><li><a href="#a">A</a></li><li><a href="#emoji">🚀</a></li></ul>
+<h2 id="a">A</h2>
+<ul><li><a href="https://github.com/x/y">y</a> - Y.</li></ul>
+<h2 id="emoji">🚀</h2>
+<ul><li><a href="https://github.com/acme/demo">demo</a> - Demo.</li></ul>`)
+
+	if len(c.Categories) != 1 || c.Categories[0].Slug != "a" {
+		t.Errorf("categories = %+v, want only a", c.Categories)
+	}
+	if len(c.Projects) != 1 || c.Projects[0].Path() != "/a/y-x-github/" {
+		t.Errorf("projects = %+v, want only /a/y-x-github/", c.Projects)
+	}
+}
+
 func TestExtractCategoryErrors(t *testing.T) {
-	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<h1 id="t">T</h1><ul><li><a href="https://a.b">a</a></li></ul><h2 id="e">E</h2><h2 id="n">N</h2>`))
-	for _, sel := range []string{"#t", "#e", "#missing"} {
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<h1 id="t">T</h1><ul><li><a href="https://a.b">a</a></li></ul><h2 id="e">E</h2><h2 id="n">N</h2><h2 id="emoji">🚀</h2><ul><li><a href="https://a.b">a</a></li></ul>`))
+	for _, sel := range []string{"#t", "#e", "#missing", "#emoji"} {
 		if _, err := ExtractCategory(doc, sel); err == nil {
 			t.Errorf("ExtractCategory(%s) should fail", sel)
 		}

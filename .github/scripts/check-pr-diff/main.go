@@ -95,14 +95,9 @@ func main() {
 	if readmeOnly {
 		results = append(results, icon(true)+" **Files changed**: only README.md")
 	} else {
-		var others []string
-		for _, f := range changedFiles {
-			if f != "README.md" {
-				others = append(others, f)
-			}
-		}
-		warnings = append(warnings, fmt.Sprintf("%s **Extra files changed**: %s (expected only README.md for package additions)", warnIcon(false), strings.Join(others, ", ")))
-		warnings = append(warnings, fix("Package addition PRs should only modify README.md.", "If you need other changes, please open a separate PR."))
+		results = append(results, icon(false)+" **Files changed**: package additions may only modify README.md")
+		results = append(results, fix("Extra files changed.", "Please move other changes to a separate PR."))
+		hasFail = true
 	}
 
 	// 2. Parse the diff
@@ -114,7 +109,12 @@ func main() {
 		return
 	}
 
-	added, removed := parseDiffEntries(diff)
+	added, removed, extraLines := parseDiffEntries(diff)
+	if extraLines > 0 {
+		results = append(results, fmt.Sprintf("%s **README changes**: %d changed lines outside package entries", icon(false), extraLines))
+		results = append(results, fix("Only change the package entry.", "Move unrelated README edits to a separate PR."))
+		hasFail = true
+	}
 	totalChanges := len(added) + len(removed)
 
 	// 3. Single item check
@@ -281,19 +281,24 @@ func splitLines(s string) []string {
 
 // --- Diff parsing ---
 
-func parseDiffEntries(diff string) (added, removed []entry) {
+func parseDiffEntries(diff string) (added, removed []entry, extraLines int) {
+	// Only read changes inside hunks. A changed line can itself look like a file header.
+	inHunk := false
 	for _, line := range strings.Split(diff, "\n") {
-		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
-			content := strings.TrimSpace(line[1:])
-			if e, ok := parseEntry(content); ok {
-				added = append(added, e)
-			}
+		if strings.HasPrefix(line, "@@ ") {
+			inHunk = true
+			continue
 		}
-		if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") {
-			content := strings.TrimSpace(line[1:])
-			if e, ok := parseEntry(content); ok {
-				removed = append(removed, e)
-			}
+		if !inHunk || len(line) == 0 || (line[0] != '+' && line[0] != '-') {
+			continue
+		}
+		e, ok := parseEntry(strings.TrimSpace(line[1:]))
+		if !ok {
+			extraLines++
+		} else if line[0] == '+' {
+			added = append(added, e)
+		} else {
+			removed = append(removed, e)
 		}
 	}
 	return
@@ -386,9 +391,9 @@ func getCategoryItemCount(readmePath, entryURL string) (category string, count i
 			currentCat = m[1]
 			catItems = 0
 		}
-		if _, ok := parseEntry(trimmed); ok {
+		if e, ok := parseEntry(trimmed); ok {
 			catItems++
-			if strings.Contains(trimmed, entryURL) {
+			if e.url == entryURL {
 				foundCat = currentCat
 			}
 		}

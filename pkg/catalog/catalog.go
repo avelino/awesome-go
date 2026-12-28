@@ -258,7 +258,8 @@ func parseCategories(doc *goquery.Document) ([]*Category, error) {
 
 		cat, err := ExtractCategory(doc, href)
 		if err != nil {
-			// Skip entries without links (e.g. #awesome-go)
+			// Skip entries without links (e.g. #awesome-go) or without a slug,
+			// which would be written over the home page.
 			return
 		}
 
@@ -304,9 +305,14 @@ func ExtractCategory(doc *goquery.Document, selector string) (*Category, error) 
 	}
 
 	title := strings.TrimSpace(heading.Text())
+	catSlug := slug.Generate(title)
+	if catSlug == "" {
+		return nil, fmt.Errorf("build a category: %q: title %q has no letters or numbers for a slug", selector, title)
+	}
+
 	cat := &Category{
 		Title:       title,
-		Slug:        slug.Generate(title),
+		Slug:        catSlug,
 		Description: heading.NextFiltered("p").Text(),
 		Level:       level,
 		heading:     heading,
