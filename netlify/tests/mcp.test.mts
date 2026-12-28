@@ -575,6 +575,20 @@ describe("compare_packages", () => {
     assert.deepEqual(t.last_push, ["2025-11-01", "2025-12-01", "2025-10-10", "2025-09-09"]);
   });
 
+  it("asks for a specific package when repositories share a title", async () => {
+    const first = { ...gin, title: "decimal", slug: "decimal-shopspring-github", owner_repo: "shopspring/decimal" };
+    const second = { ...chi, title: "decimal", slug: "decimal-govalues-github", owner_repo: "govalues/decimal" };
+    serve(mock, ORIGIN, { packages: [first, second] });
+
+    const message = await fails("compare_packages", { packages: ["DECIMAL", first.owner_repo] });
+    assert.ok(message.includes(first.owner_repo), message);
+    assert.ok(message.includes(second.owner_repo), message);
+
+    const data = await ok("compare_packages", { packages: [second.slug, first.owner_repo] });
+    assert.deepEqual(data.table.owner_repo, [second.owner_repo, first.owner_repo]);
+    assert.deepEqual(slugsOf((await ok("get_package", { identifier: "decimal" })).matches), [first.slug, second.slug]);
+  });
+
   it("accepts exactly two packages", async () => {
     const data = await ok("compare_packages", { packages: ["gin", "mux"] });
     assert.deepEqual(data.table.archived, [false, true]);
