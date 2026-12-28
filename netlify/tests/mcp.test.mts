@@ -598,6 +598,20 @@ describe("compare_packages", () => {
 });
 
 describe("get_recent_packages", () => {
+  it("keeps category and limit requests separate across catalog refreshes", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: NOW });
+    const recent = (args: Record<string, unknown>) => ok("get_recent_packages", args);
+    const web = { category: "web-frameworks" };
+    assert.deepEqual(titles(await recent(web)), ["Chi", "Gin"]);
+    assert.deepEqual(titles(await recent({ limit: 1 })), ["Proj"]);
+    assert.deepEqual(titles(await recent(web)), ["Chi", "Gin"]);
+    assert.equal((await recent({})).count, 7);
+
+    serve(mock, ORIGIN, { packages: [cobra], version: "v2" });
+    t.mock.timers.tick(TTL_PLUS);
+    assert.deepEqual(titles(await recent({})), ["Cobra"]);
+  });
+
   it("sorts by added_at then stars and skips undated entries", async () => {
     const data = await ok("get_recent_packages", {});
     assert.equal(data.total, 7);
