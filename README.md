@@ -3798,6 +3798,7 @@ _Software written in Go._
 - [podman-tui](https://github.com/containers/podman-tui) - Terminal UI for Podman management.
 - [Pomerium](https://github.com/pomerium/pomerium) - Pomerium is an identity-aware access proxy.
 - [portwing](https://github.com/CodesWhat/portwing) - Remote Docker agent that exposes an authenticated Docker API proxy or connects out over WebSocket.
+- [Reins](https://github.com/V-T-V/reins) - Self-hosted remote operations platform where Windows and Linux agents dial out to a single-binary Go relay; includes remote shell, file transfer, monitoring, and an MCP server for AI clients.
 - [Rodent](https://github.com/alouche/rodent) - Rodent helps you manage Go versions, projects and track dependencies.
 - [s3-proxy](https://github.com/oxyno-zeta/s3-proxy) - S3 Proxy with GET, PUT and DELETE methods and authentication (OpenID Connect and Basic Auth).
 - [s3gof3r](https://github.com/rlmcpherson/s3gof3r) - Small utility/library optimized for high speed transfer of large objects into and out of Amazon S3.
