@@ -632,12 +632,23 @@ async function comparePackages(args: Args, ctx: Ctx): Promise<Data> {
   return { packages: picked, table };
 }
 
+// A fresh catalog gets a new array on refresh. Keep only the unfiltered
+// ordering so arbitrary category queries never grow the cache.
+const recentByCatalog = new WeakMap<Pkg[], Pkg[]>();
+
 async function getRecentPackages(args: Args, ctx: Ctx): Promise<Data> {
   const limit = optLimit(args, 10, 50);
   const category = optString(args, "category");
-  let pkgs = (await loadPackages(ctx.origin)).filter((p) => str(p.added_at) !== "");
-  pkgs = await applyFilters(pkgs, { category }, ctx);
-  pkgs.sort(byRecent);
+  const catalog = await loadPackages(ctx.origin);
+  let pkgs = recentByCatalog.get(catalog);
+  if (pkgs) {
+    pkgs = await applyFilters(pkgs, { category }, ctx);
+  } else {
+    const dated = catalog.filter((p) => str(p.added_at) !== "");
+    pkgs = await applyFilters(dated, { category }, ctx);
+    pkgs.sort(byRecent);
+    if (!category) recentByCatalog.set(catalog, pkgs);
+  }
   const results = pkgs.slice(0, limit).map((p) => ({ ...compact(p), added_at: p.added_at }));
   return { total: pkgs.length, count: results.length, results };
 }
