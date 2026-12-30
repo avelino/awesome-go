@@ -72,6 +72,8 @@ interface CacheEntry {
 
 const SITE = "https://awesome-go.com";
 const MAX_BODY = 65536;
+const MAX_BATCH = 20;
+const MAX_QUERY = 256;
 const CACHE_TTL = 10 * 60_000;
 const FETCH_TIMEOUT = 8000;
 const RETRY_AFTER = 60_000;
@@ -417,6 +419,7 @@ function scorePackage(p: Pkg, terms: string[], wholeQuery: string): number {
 
 async function searchPackages(args: Args, ctx: Ctx): Promise<Data> {
   const query = reqString(args, "query", "keywords such as 'http router'");
+  if (query.length > MAX_QUERY) throw new ToolError(`Argument "query" must not exceed ${MAX_QUERY} characters.`);
   const filters: Filters = {
     category: optString(args, "category"),
     status: optEnum(args, "status", STATUSES),
@@ -428,7 +431,7 @@ async function searchPackages(args: Args, ctx: Ctx): Promise<Data> {
 
   const pool = await applyFilters(await loadPackages(ctx.origin), filters, ctx);
   const whole = query.toLowerCase().split(/\s+/).join(" ");
-  const terms = whole.split(" ");
+  const terms = [...new Set(whole.split(" "))];
   const scored = pool
     .map((p) => ({ p, score: scorePackage(p, terms, whole) }))
     .filter((x) => x.score > 0);
@@ -669,7 +672,7 @@ const TOOLS: Tool[] = [
       "Search the awesome-go list by keywords. Every term must match; results are ranked by relevance, stars or recency.",
     inputSchema: schema(
       {
-        query: text("Keywords, for example 'http router'."),
+        query: text(`Keywords, for example 'http router'. At most ${MAX_QUERY} characters.`),
         category: text("Category slug (includes subcategories) or category title."),
         status: statusProp(),
         license: text("License identifier, for example MIT."),
@@ -922,6 +925,9 @@ function tooLarge(): Response {
 // Messages run one after another so a batch shares a single cache fill.
 async function handleBatch(items: unknown[], ctx: Ctx): Promise<Response> {
   if (items.length === 0) return jsonResponse(rpcError(null, INVALID_REQUEST, "Empty batch."));
+  if (items.length > MAX_BATCH) {
+    return jsonResponse(rpcError(null, INVALID_REQUEST, `Batch exceeds ${MAX_BATCH} messages.`));
+  }
   const responses: RpcResponse[] = [];
   for (const item of items) {
     const res = await handleMessage(item, ctx);
