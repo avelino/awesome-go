@@ -936,15 +936,42 @@ async function handleBatch(items: unknown[], ctx: Ctx): Promise<Response> {
   return responses.length === 0 ? emptyResponse(202) : jsonResponse(responses);
 }
 
+// Reads the body and stops at the limit, so a stream without Content-Length is
+// never buffered whole. Returns null when the body is too large.
+async function readBody(req: Request): Promise<Uint8Array | null> {
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 async function handlePost(req: Request): Promise<Response> {
   const declared = Number(req.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_BODY) return tooLarge();
-  const buf = await req.arrayBuffer();
-  if (buf.byteLength > MAX_BODY) return tooLarge();
+  const body = await readBody(req);
+  if (!body) return tooLarge();
 
   let payload: unknown;
   try {
-    payload = JSON.parse(new TextDecoder().decode(buf));
+    payload = JSON.parse(new TextDecoder().decode(body));
   } catch {
     return jsonResponse(rpcError(null, PARSE_ERROR, "Parse error."));
   }
