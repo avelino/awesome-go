@@ -603,9 +603,14 @@ async function comparePackages(args: Args, ctx: Ctx): Promise<Data> {
   const pkgs = await loadPackages(ctx.origin);
   const picked: Pkg[] = [];
   for (const identifier of identifiers) {
-    const [first] = resolveIdentifier(pkgs, identifier, ctx.origin);
-    if (!first) throw new ToolError(describeMiss(pkgs, identifier));
-    picked.push(first);
+    const matches = resolveIdentifier(pkgs, identifier, ctx.origin);
+    if (matches.length === 0) throw new ToolError(describeMiss(pkgs, identifier));
+    const title = identifier.trim().toLowerCase();
+    if (matches.length > 1 && matches.every((p) => lc(p.title) === title)) {
+      const choices = matches.map((p) => p.owner_repo).join(", ");
+      throw new ToolError(`Multiple packages are named "${identifier}". Specify a slug or owner/repo: ${choices}.`);
+    }
+    picked.push(matches[0]);
   }
   const table: Data = {};
   for (const field of TABLE_FIELDS) {
