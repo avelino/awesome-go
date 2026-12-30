@@ -455,3 +455,20 @@ func TestWriteRedirectsWriteError(t *testing.T) {
 		t.Error("expected write error")
 	}
 }
+
+func TestSitemapLastModDoesNotPredateListing(t *testing.T) {
+	c := testCatalog()
+	chi := c.Projects[1]
+	chi.AddedAt = day(2026, 2, 10)
+	chi.Meta = &catalog.RepoMeta{LastPush: "2025-01-01"}
+
+	got := make(map[string]time.Time)
+	for _, u := range SitemapURLs(c, day(2026, 3, 1)) {
+		got[u.Loc] = u.LastMod
+	}
+	for _, path := range []string{chi.Path(), "/routers/", "/web-frameworks/"} {
+		if mod := got[catalog.BaseURL+path]; !mod.Equal(chi.AddedAt) {
+			t.Errorf("%s lastmod = %v, want listing date %v", path, mod, chi.AddedAt)
+		}
+	}
+}

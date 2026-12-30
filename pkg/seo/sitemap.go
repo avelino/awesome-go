@@ -68,12 +68,12 @@ func SitemapURLs(c *catalog.Catalog, build time.Time) []URL {
 	return urls
 }
 
-// projectLastMod is the last push date, else the date the project was added.
+// projectLastMod is the later of the repository push and the catalog listing.
 func projectLastMod(p *catalog.Project) (time.Time, bool) {
 	if p == nil {
 		return time.Time{}, false
 	}
-	if t, err := time.Parse(dateLayout, p.LastPush()); err == nil {
+	if t, err := time.Parse(dateLayout, p.LastPush()); err == nil && !p.AddedAt.After(t) {
 		return t, true
 	}
 	return p.AddedAt, !p.AddedAt.IsZero()
