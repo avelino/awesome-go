@@ -591,6 +591,19 @@ describe("get_package", () => {
     await fails("get_package", { identifier: "https://gitlab.com/labstack/gommon/tree/master/bytes" });
   });
 
+  it("resolves a GitHub file inside a cataloged directory on the same ref", async () => {
+    const repo = "https://github.com/labstack/gommon";
+    const gommon = { ...gin, owner_repo: "labstack/gommon", repo_url: repo + "/tree/master/color" };
+    serve(mock, ORIGIN, { packages: [gommon, chi] });
+    const identifier = repo + "/blob/master/color/color.go#L20";
+    assert.deepEqual(owners(await ok("get_package", { identifier })), ["labstack/gommon"]);
+    const data = await ok("compare_packages", { packages: [identifier, "chi"] });
+    assert.deepEqual(data.table.owner_repo, ["labstack/gommon", "go-chi/chi"]);
+    await fails("get_package", { identifier: repo + "/blob/master/colorful/color.go" });
+    await fails("get_package", { identifier: repo + "/blob/other/color/color.go" });
+    await fails("get_package", { identifier: "https://gitlab.com/labstack/gommon/blob/master/color/color.go" });
+  });
+
   it("resolves a plain repo URL for a package stored with a subpath", async () => {
     const tools = { ...gin, title: "Tools", slug: "tools", owner_repo: "acme/tools", repo_url: "https://github.com/acme/tools/tree/master/cmd" };
     const guide = { ...gin, title: "Guide", slug: "guide", owner_repo: "acme/guide", repo_url: "https://github.com/acme/guide/wiki" };
@@ -630,6 +643,20 @@ describe("compare_packages", () => {
       const data = await ok("compare_packages", { packages });
       assert.deepEqual(data.table.title, ["Gin", "Gin CLI"]);
       assert.equal((await ok("get_package", { identifier: gin.repo_url })).matches.length, 2);
+    }
+  });
+
+  it("prefers an exact file over its directory and the directory over the repository", async () => {
+    const cli = { ...gin, title: "Gin CLI", slug: "gin-cli", repo_url: gin.repo_url + "/tree/main/cli" };
+    const cmd = { ...gin, title: "Gin Cmd", slug: "gin-cmd", repo_url: cli.repo_url + "/cmd" };
+    const file = { ...gin, title: "Guide", slug: "guide", repo_url: gin.repo_url + "/blob/main/cli/guide.md" };
+    const run = gin.repo_url + "/blob/main/cli/cmd/run.go";
+    for (const entries of [[gin, cli, cmd, file], [file, cmd, cli, gin]]) {
+      resetCacheForTests();
+      serve(mock, ORIGIN, { packages: entries });
+      const data = await ok("compare_packages", { packages: [file.repo_url, run] });
+      assert.deepEqual(data.table.title, ["Guide", "Gin Cmd"]);
+      assert.deepEqual(slugsOf((await ok("get_package", { identifier: run })).matches), ["gin-cmd", "gin-cli", "gin"]);
     }
   });
 
