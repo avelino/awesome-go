@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    {{template "head-common" .}}
+    <title>Agentic: connect coding assistants to Awesome Go - Awesome Go</title>
+    <meta
+      name="description"
+      content="Connect coding assistants to Awesome Go through a read-only MCP endpoint at https://awesome-go.com/mcp. No auth, always in sync with the daily build."
+    />
+
+    <!-- Open Graph -->
+    <meta
+      property="og:title"
+      content="Agentic: connect coding assistants to Awesome Go"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://awesome-go.com/ai/" />
+    <meta
+      property="og:image"
+      content="https://awesome-go.com/assets/logo.png"
+    />
+    <meta
+      property="og:description"
+      content="A read-only MCP endpoint for searching and comparing curated Go packages."
+    />
+    <meta property="og:site_name" content="Awesome Go" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary" />
+    <meta
+      name="twitter:title"
+      content="Agentic: connect coding assistants to Awesome Go"
+    />
+    <meta
+      name="twitter:description"
+      content="A read-only MCP endpoint for searching and comparing curated Go packages."
+    />
+
+    <link rel="canonical" href="https://awesome-go.com/ai/" />
+  </head>
+  <body data-page="ai">
+    {{template "site-header" .}}
+
+    <main id="main" class="wrap page">
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="/">Home</a></li>
+          <li><span aria-current="page">AI agents</span></li>
+        </ol>
+      </nav>
+
+      <header class="page-head">
+        <h1>Agentic: connect coding assistants to Awesome Go</h1>
+        <p class="page-desc">
+          Awesome Go exposes a read-only
+          <a href="https://modelcontextprotocol.io" rel="noopener">MCP</a>
+          endpoint. Your assistant can search packages, browse categories and
+          compare libraries without scraping. No auth, no API key, and the data
+          is always in sync with the daily build.
+        </p>
+      </header>
+
+      <section class="ai-section" aria-labelledby="ai-endpoint-title">
+        <h2 id="ai-endpoint-title">Endpoint</h2>
+        <div class="snippet endpoint">
+          <div class="snippet-head">
+            <span>Streamable HTTP, JSON-RPC 2.0</span>
+            <button
+              type="button"
+              class="btn btn-ghost"
+              data-copy-target="mcp-endpoint"
+            >
+              Copy
+            </button>
+          </div>
+          <pre><code id="mcp-endpoint">https://awesome-go.com/mcp</code></pre>
+        </div>
+      </section>
+
+      <section class="ai-section" aria-labelledby="ai-setup-title">
+        <h2 id="ai-setup-title">Set up your client</h2>
+        <div class="snippet-grid">
+          <div class="snippet">
+            <div class="snippet-head">
+              <h3>Claude Code</h3>
+              <button
+                type="button"
+                class="btn btn-ghost"
+                data-copy-target="snippet-claude-code"
+              >
+                Copy
+              </button>
+            </div>
+            <pre><code id="snippet-claude-code">claude mcp add --transport http awesome-go https://awesome-go.com/mcp</code></pre>
+          </div>
+
+          <div class="snippet">
+            <div class="snippet-head">
+              <h3>Cursor</h3>
+              <button
+                type="button"
+                class="btn btn-ghost"
+                data-copy-target="snippet-cursor"
+              >
+                Copy
+              </button>
+            </div>
+            <p class="snippet-note">Add to <code>~/.cursor/mcp.json</code>:</p>
+            <pre><code id="snippet-cursor">{
+  "mcpServers": {
+    "awesome-go": {
+      "url": "https://awesome-go.com/mcp"
+    }
+  }
+}</code></pre>
+          </div>
+
+          <div class="snippet">
+            <div class="snippet-head">
+              <h3>Claude Desktop</h3>
+              <button
+                type="button"
+                class="btn btn-ghost"
+                data-copy-target="snippet-claude-desktop"
+              >
+                Copy
+              </button>
+            </div>
+            <p class="snippet-note">
+              Add to <code>claude_desktop_config.json</code>. For older
+              versions without remote servers, use
+              <code>npx mcp-remote https://awesome-go.com/mcp</code> as the
+              command instead.
+            </p>
+            <pre><code id="snippet-claude-desktop">{
+  "mcpServers": {
+    "awesome-go": {
+      "url": "https://awesome-go.com/mcp"
+    }
+  }
+}</code></pre>
+          </div>
+
+          <div class="snippet">
+            <div class="snippet-head">
+              <h3>Grok Bot</h3>
+              <button
+                type="button"
+                class="btn btn-ghost"
+                data-copy-target="snippet-grok"
+              >
+                Copy
+              </button>
+            </div>
+            <p class="snippet-note">
+              Add a custom MCP connector and paste this URL:
+            </p>
+            <pre><code id="snippet-grok">https://awesome-go.com/mcp</code></pre>
+          </div>
+        </div>
+        <p class="sr-status visually-hidden" id="copy-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="ai-section" aria-labelledby="ai-tools-title">
+        <h2 id="ai-tools-title">Tools</h2>
+        <ul class="tool-list">
+          <li>
+            <code>search_packages</code>
+            <span>Search by keyword with category, status, license and stars filters.</span>
+          </li>
+          <li>
+            <code>list_categories</code>
+            <span>List all categories, or the children of one parent.</span>
+          </li>
+          <li>
+            <code>get_category</code>
+            <span>Get a category and its packages, subcategories included.</span>
+          </li>
+          <li>
+            <code>get_package</code>
+            <span>Get one package by slug, owner/repo, repository URL or page URL.</span>
+          </li>
+          <li>
+            <code>compare_packages</code>
+            <span>Compare 2 to 4 packages side by side.</span>
+          </li>
+          <li>
+            <code>get_recent_packages</code>
+            <span>List the most recently added packages.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="ai-section" aria-labelledby="ai-resources-title">
+        <h2 id="ai-resources-title">Resources</h2>
+        <ul class="tool-list">
+          <li>
+            <code>awesome-go://llms.txt</code>
+            <span>The site summary for language models.</span>
+          </li>
+          <li>
+            <code>awesome-go://categories</code>
+            <span>All categories with package counts, as JSON.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="ai-section" aria-labelledby="ai-data-title">
+        <h2 id="ai-data-title">Machine-readable data</h2>
+        <ul class="tool-list">
+          <li><a href="/llms.txt">/llms.txt</a> <span>Site summary and index.</span></li>
+          <li><a href="/llms-full.txt">/llms-full.txt</a> <span>Every category and package in Markdown.</span></li>
+          <li><a href="/api/packages.json">/api/packages.json</a> <span>All packages with repository metadata.</span></li>
+          <li><a href="/api/categories.json">/api/categories.json</a> <span>All categories with package counts.</span></li>
+        </ul>
+      </section>
+    </main>
+
+    {{template "site-footer" .}} {{template "scripts" .}}
+  </body>
+</html>

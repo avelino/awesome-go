@@ -1,10 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light dark">
-
+{{template "head-common" .}}
     <title>Awesome Go - A curated list of awesome Go frameworks, libraries and software</title>
     <meta name="description" content="A curated list of awesome Go frameworks, libraries and software. Community-driven, regularly updated.">
     <meta name="keywords" content="golang, go, awesome, awesome-go, go framework, golang framework, go library, go packages">
@@ -24,81 +21,120 @@
     <meta name="twitter:image" content="https://awesome-go.com/assets/logo.png">
 
     <link rel="canonical" href="https://awesome-go.com/">
+    <link rel="alternate" type="application/rss+xml" title="Awesome Go - New packages" href="/new/feed.xml">
 
-    <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-
-    <!-- Styles -->
-    <link rel="stylesheet" href="/assets/awesome-go.css">
-
-    <!-- Icons -->
-    <link rel="icon" href="/assets/favicon/favicon.ico" type="image/x-icon">
-    <link rel="apple-touch-icon" href="/assets/favicon/apple-touch-icon.png">
-    <link rel="manifest" href="/assets/favicon/manifest.json">
-
-    <!-- Structured Data -->
-    <script type="application/ld+json">
-    {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "Awesome Go",
-        "url": "https://awesome-go.com/",
-        "description": "A curated list of awesome Go frameworks, libraries and software",
-        "publisher": {
-            "@type": "Organization",
-            "name": "Awesome Go",
-            "logo": {
-                "@type": "ImageObject",
-                "url": "https://awesome-go.com/assets/logo.png"
-            }
-        }
-    }
-    </script>
+    <script type="application/ld+json">{{.JSONLD}}</script>
 </head>
-<body>
+<body data-page="home">
+{{template "site-header" .}}
 
-    <header class="site-header" role="banner">
-        <div class="header-inner">
-            <a href="/" class="header-brand" aria-label="Awesome Go home">
-                <img src="/assets/logo.png" alt="" width="30" height="30">
-                Awesome Go
-            </a>
-            <nav class="header-nav" role="navigation" aria-label="Main navigation">
-                <a href="#contents">Categories</a>
-                <a href="https://github.com/avelino/awesome-go" rel="noopener" class="github-link">
-                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-                    GitHub
-                </a>
-            </nav>
-        </div>
-    </header>
+    <main id="main">
+        <section class="hero" aria-labelledby="hero-title">
+            <div class="wrap hero-inner">
+                <p class="eyebrow">Curated Go packages, refreshed daily</p>
+                <h1 id="hero-title">Find the right Go library, backed by real signals.</h1>
+                <p class="lead">Browse {{.Stats.Packages}} hand-picked frameworks, libraries and tools. Every package shows stars, license and maintenance status, so you can pick with confidence.</p>
 
-    <main>
-        <div id="content">
-            {{.Body}}
+                <form id="hero-search" class="hero-search" action="/" method="get" role="search">
+                    <label class="visually-hidden" for="search-input">Search Go packages</label>
+                    <input id="search-input" name="q" type="search" autocomplete="off" placeholder="Search packages, e.g. router, orm, logging">
+                    <button type="submit" class="btn btn-primary">Search</button>
+                </form>
+
+                {{if .Chips}}
+                <div class="chips">
+                    <span class="chips-label">Popular:</span>
+                    {{range .Chips}}<a class="chip" href="/{{.Slug}}/">{{.Title}}</a>{{end}}
+                </div>
+                {{end}}
+
+                <ul class="stats">
+                    <li class="stat"><strong class="stat-value">{{.Stats.Packages}}</strong><span class="stat-label">packages</span></li>
+                    <li class="stat"><strong class="stat-value">{{.Stats.Categories}}</strong><span class="stat-label">categories</span></li>
+                    {{if .Stats.ListStars}}
+                    <li class="stat"><strong class="stat-value">★ {{.Stats.ListStars}}</strong><span class="stat-label">GitHub stars</span></li>
+                    {{else}}
+                    <li class="stat"><strong class="stat-value">Community</strong><span class="stat-label">curated</span></li>
+                    {{end}}
+                    <li class="stat"><strong class="stat-value">Daily</strong><span class="stat-label">health refresh</span></li>
+                </ul>
+            </div>
+        </section>
+
+        <div class="wrap layout">
+            <details class="cat-drawer sidebar" id="categories" open>
+                <summary>Categories</summary>
+                <nav aria-label="Categories">
+                    <ul class="cat-list">
+                        {{range .TopCategories}}
+                        <li><a href="/{{.Slug}}/"><span class="cat-name">{{.Title}}</span><span class="count">{{.Total}}</span></a></li>
+                        {{end}}
+                    </ul>
+                </nav>
+            </details>
+
+            <section class="main-col" aria-labelledby="packages-title">
+                <h2 id="packages-title" class="section-title">Top Go packages</h2>
+{{template "controls" .}}
+                <p class="result-line"><span id="result-count" aria-live="polite">{{len .Featured}} packages</span></p>
+                <ul id="package-grid" class="category-list card-grid">
+                    {{range .Featured}}{{template "card" .}}{{end}}
+                </ul>
+                <p id="empty-state" class="empty" hidden>No packages match your search. Try fewer words or clear the filters.</p>
+                <div class="more-row"><button type="button" id="show-more" class="btn" hidden>Show more</button></div>
+            </section>
+
+            <div class="rail">
+                <aside id="compare-widget" class="box" aria-label="Compare packages">
+                    <h2 class="box-title">Compare</h2>
+                    <ul data-compare-list class="compare-list"></ul>
+                    <p data-compare-empty class="box-note">Select 2 to 4 packages</p>
+                    <a class="btn btn-primary btn-block" href="/compare/" data-compare-open>Open comparison</a>
+                </aside>
+
+                {{if .Recent}}
+                <section class="box" aria-labelledby="recent-title">
+                    <h2 id="recent-title" class="box-title">Recently added</h2>
+                    <ul class="recent-list">
+                        {{range .Recent}}
+                        <li>
+                            <a href="{{.Path}}">{{.Title}}</a>
+                            <span class="recent-meta">{{.CategoryTitle}}{{with .Added}} · {{.}}{{end}}</span>
+                        </li>
+                        {{end}}
+                    </ul>
+                    <a class="box-more" href="/new/">See all new packages &rarr;</a>
+                </section>
+                {{end}}
+
+                <section class="box" aria-labelledby="machine-title">
+                    <h2 id="machine-title" class="box-title">Machine-readable</h2>
+                    <ul class="endpoint-list">
+                        <li><a href="/llms.txt"><code>/llms.txt</code></a> <span>LLM-readable index</span></li>
+                        <li><a href="/llms-full.txt"><code>/llms-full.txt</code></a> <span>Full list with details</span></li>
+                        <li><a href="/api/packages.json"><code>/api/packages.json</code></a> <span>JSON dataset</span></li>
+                        <li><a href="/new/feed.xml"><code>/new/feed.xml</code></a> <span>RSS of new packages</span></li>
+                    </ul>
+                </section>
+            </div>
         </div>
+
+        <section class="community" aria-labelledby="community-title">
+            <div class="wrap">
+                <h2 id="community-title" class="section-title">Sponsors &amp; Community</h2>
+                <div class="readme-content">
+                    {{.Sponsors}}
+                </div>
+                <ul class="community-links">
+                    <li><a href="https://github.com/avelino/awesome-go/blob/main/CONTRIBUTING.md" rel="noopener"><strong>Contribute a package</strong><span>Read the guidelines and open a pull request.</span></a></li>
+                    <li><a href="https://github.com/avelino/awesome-go/issues" rel="noopener"><strong>Report an issue</strong><span>Broken link, wrong category or outdated entry.</span></a></li>
+                    <li><a href="https://github.com/avelino/awesome-go" rel="noopener"><strong>Star on GitHub</strong><span>Follow the project and help others find it.</span></a></li>
+                </ul>
+            </div>
+        </section>
     </main>
 
-    <footer class="site-footer" role="contentinfo">
-        <div class="footer-inner">
-            <div class="footer-links">
-                <a href="https://github.com/avelino/awesome-go" rel="noopener">GitHub</a>
-                <a href="https://github.com/avelino/awesome-go/blob/main/CONTRIBUTING.md" rel="noopener">Contributing</a>
-                <a href="https://awesome-go.com/sitemap.xml">Sitemap</a>
-            </div>
-            <p class="footer-credit">Maintained by the <a href="https://github.com/avelino/awesome-go/graphs/contributors" rel="noopener">awesome-go community</a></p>
-        </div>
-    </footer>
-
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-DXZMLYYVYM"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'G-DXZMLYYVYM');
-    </script>
+{{template "site-footer" .}}
+{{template "scripts" .}}
 </body>
 </html>

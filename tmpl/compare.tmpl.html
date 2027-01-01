@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    {{template "head-common" .}}
+    <title>Compare Go packages - Awesome Go</title>
+    <meta
+      name="description"
+      content="Compare up to four Go packages side by side: stars, forks, license, last push, open issues and maintenance status."
+    />
+    <meta name="robots" content="noindex,follow" />
+
+    <!-- Open Graph -->
+    <meta property="og:title" content="Compare Go packages - Awesome Go" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://awesome-go.com/compare/" />
+    <meta
+      property="og:image"
+      content="https://awesome-go.com/assets/logo.png"
+    />
+    <meta
+      property="og:description"
+      content="Compare up to four Go packages side by side."
+    />
+    <meta property="og:site_name" content="Awesome Go" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Compare Go packages - Awesome Go" />
+    <meta
+      name="twitter:description"
+      content="Compare up to four Go packages side by side."
+    />
+
+    <link rel="canonical" href="https://awesome-go.com/compare/" />
+  </head>
+  <body data-page="compare">
+    {{template "site-header" .}}
+
+    <main id="main" class="wrap page">
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="/">Home</a></li>
+          <li><span aria-current="page">Compare</span></li>
+        </ol>
+      </nav>
+
+      <header class="page-head">
+        <h1>Compare packages</h1>
+        <p class="page-desc">
+          Pick 2 to 4 Go packages and see stars, license and maintenance signals
+          side by side.
+        </p>
+      </header>
+
+      <div id="compare-picker" class="compare-picker">
+        <label class="visually-hidden" for="compare-search"
+          >Add a package to compare</label
+        >
+        <input
+          id="compare-search"
+          type="search"
+          placeholder="Add a package..."
+          autocomplete="off"
+        />
+        <ul id="compare-results"></ul>
+      </div>
+
+      <div id="compare-table" class="compare-scroll"></div>
+
+      <p class="note">
+        Your selection is stored locally in this browser. Nothing is sent to a
+        server. Share a comparison with
+        <code>/compare/?ids=slug-a,slug-b</code>.
+      </p>
+    </main>
+
+    {{template "site-footer" .}} {{template "scripts" .}}
+  </body>
+</html>
