@@ -3052,6 +3052,7 @@ _Libraries for accessing third party APIs._
 - [gopensky](https://github.com/navidys/gopensky) - Go client implementation for [OpenSKY Network](https://opensky-network.org/) live's API (airspace ADS-B and Mode S data).
 - [gosip](https://github.com/koltyakov/gosip) - Client library for SharePoint.
 - [gostorm](https://github.com/jsgilmore/gostorm) - GoStorm is a Go library that implements the communications protocol required to write Storm spouts and Bolts in Go that communicate with the Storm shells.
+- [gotero](https://github.com/aamoghS/gotero) - Client for the Zotero Web API v3 and Zotero desktop local API, with a command line tool.
 - [hipchat](https://github.com/andybons/hipchat) - This project implements a golang client library for the Hipchat API.
 - [hipchat (xmpp)](https://github.com/daneharrigan/hipchat) - A golang package to communicate with HipChat over XMPP.
 - [httpsms-go](https://github.com/NdoleStudio/httpsms-go) - Go client for the httpSMS API.
