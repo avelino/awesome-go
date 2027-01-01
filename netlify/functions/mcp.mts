@@ -531,9 +531,13 @@ function matchRepoUrl(pkgs: Pkg[], target: HostPath): Pkg[] {
   // The catalog keeps only the first URL for a GitHub project. A second
   // README link can point to a sibling directory (gommon/color and bytes).
   const treeRoot = target.host === "github.com" ? target.path.match(/^\/[^/]+\/[^/]+\/tree\//)?.[0] : undefined;
+  // GitHub uses /blob/ for a file and /tree/ for its containing directory.
+  const blob = target.host === "github.com" && target.path.match(/^(\/[^/]+\/[^/]+)\/blob\/(.+)$/);
+  const filePath = blob ? `${blob[1]}/tree/${blob[2]}` : "";
   // compare_packages picks the first match. A repository and one of its
   // subdirectories can both have entries, in either catalog order.
   const exact: Pkg[] = [];
+  const directories: { pkg: Pkg; length: number }[] = [];
   const related: Pkg[] = [];
   const siblings: Pkg[] = [];
   for (const p of pkgs) {
@@ -542,7 +546,14 @@ function matchRepoUrl(pkgs: Pkg[], target: HostPath): Pkg[] {
     const base = repo.host + repo.path;
     if (full === base) exact.push(p);
     else if (full.startsWith(`${base}/`) || (hasOwnerAndRepo && base.startsWith(`${full}/`))) related.push(p);
-    else if (treeRoot && repo.host === target.host && repo.path.startsWith(treeRoot)) siblings.push(p);
+    else if (filePath && repo.host === target.host && filePath.startsWith(`${repo.path}/`)) {
+      directories.push({ pkg: p, length: repo.path.length });
+    } else if (treeRoot && repo.host === target.host && repo.path.startsWith(treeRoot)) siblings.push(p);
+  }
+  // A file may sit under several listed directories. Prefer the closest one.
+  if (directories.length) {
+    directories.sort((a, b) => b.length - a.length);
+    return exact.concat(directories.map((d) => d.pkg), related);
   }
   return exact.length || related.length ? exact.concat(related) : siblings;
 }
