@@ -1914,6 +1914,7 @@ _Libraries that implement messaging systems._
 - [amqp](https://github.com/rabbitmq/amqp091-go) - Go RabbitMQ Client Library.
 - [APNs2](https://github.com/sideshow/apns2) - HTTP/2 Apple Push Notification provider for Go - Send push notifications to iOS, tvOS, Safari and OSX apps.
 - [Asynq](https://github.com/hibiken/asynq) - A simple, reliable, and efficient distributed task queue for Go built on top of Redis.
+- [babelqueue-go](https://github.com/BabelQueue/babelqueue-go) - Codec and consumer runtime for a language-neutral JSON queue message envelope shared with PHP, Python, Node.js, Java and .NET.
 - [backlite](https://github.com/mikestefanello/backlite) - Type-safe, persistent, embedded task queues and background job runner w/ SQLite.
 - [Beaver](https://github.com/Clivern/Beaver) - A real time messaging server to build a scalable in-app notifications, multiplayer games, chat apps in web and mobile apps.
 - [broker](https://github.com/qvcloud/broker) - Production-grade messaging abstraction with a unified API for various brokers and built-in OpenTelemetry integration.
