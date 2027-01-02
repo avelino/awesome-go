@@ -230,7 +230,9 @@ func Parse(doc *goquery.Document) (*Catalog, error) {
 		cat.BySlug[c.Slug] = c
 	}
 
-	cat.buildProjects()
+	if err := cat.buildProjects(); err != nil {
+		return nil, err
+	}
 	cat.Redirects = legacyRedirects(cat)
 
 	return cat, nil
@@ -418,14 +420,25 @@ func ParseRepoURL(rawURL string) (host, owner, repo string, ok bool) {
 	return "", "", "", false
 }
 
-// ProjectSlug is the slug of a forge project, unique per host/owner/repo.
+// repoKey identifies a repository. Unlike the slug, it keeps the boundaries
+// between the components.
+type repoKey struct{ host, owner, repo string }
+
+func newRepoKey(host, owner, repo string) repoKey {
+	return repoKey{host, strings.ToLower(owner), strings.ToLower(repo)}
+}
+
+// ProjectSlug is the slug of a forge project. Distinct repositories can share
+// one, so it does not identify a repository.
 func ProjectSlug(host, owner, repo string) string {
 	return slug.Generate(repo + "-" + owner + "-" + host)
 }
 
-// buildProjects creates one Project per unique slug. The first occurrence in
-// README order is canonical; later links to the same project point to it.
-func (c *Catalog) buildProjects() {
+// buildProjects creates one Project per repository. The first occurrence in
+// README order is canonical; later links to the same repository point to it.
+// It fails when two repositories produce the same slug, as they would share a page.
+func (c *Catalog) buildProjects() error {
+	byRepo := make(map[repoKey]*Project)
 	bySlug := make(map[string]*Project)
 	byCat := make(map[string][]*Project)
 
@@ -436,30 +449,21 @@ func (c *Catalog) buildProjects() {
 				continue
 			}
 
-			ps := ProjectSlug(host, owner, repo)
-			p, exists := bySlug[ps]
+			key := newRepoKey(host, owner, repo)
+			p, exists := byRepo[key]
 			if !exists {
-				p = &Project{
-					Title:         link.Title,
-					URL:           link.URL,
-					Description:   link.Summary(),
-					Slug:          ps,
-					Host:          host,
-					Owner:         owner,
-					Repo:          repo,
-					CategoryTitle: cat.Title,
-					CategorySlug:  cat.Slug,
-					ParentSlug:    cat.Parent,
+				ps := ProjectSlug(host, owner, repo)
+				if other, taken := bySlug[ps]; taken {
+					return fmt.Errorf("project slug %q is shared by two repositories: %s and %s", ps, other.URL, link.URL)
 				}
-				if parent := c.BySlug[cat.Parent]; parent != nil {
-					p.ParentTitle = parent.Title
-				}
-				bySlug[ps] = p
+				p = c.newProject(cat, link)
+				p.Slug, p.Host, p.Owner, p.Repo = ps, host, owner, repo
+				byRepo[key], bySlug[ps] = p, p
 				c.Projects = append(c.Projects, p)
 				byCat[cat.Slug] = append(byCat[cat.Slug], p)
 			}
 
-			cat.Links[i].ProjectSlug = ps
+			cat.Links[i].ProjectSlug = p.Slug
 			cat.Links[i].ProjectCategorySlug = p.CategorySlug
 			cat.Links[i].Project = p
 		}
@@ -476,14 +480,33 @@ func (c *Catalog) buildProjects() {
 			}
 		}
 	}
+
+	return nil
+}
+
+// newProject fills a project page with what the README says about it under cat.
+func (c *Catalog) newProject(cat *Category, link Link) *Project {
+	p := &Project{
+		Title:         link.Title,
+		URL:           link.URL,
+		Description:   link.Summary(),
+		CategoryTitle: cat.Title,
+		CategorySlug:  cat.Slug,
+		ParentSlug:    cat.Parent,
+	}
+	if parent := c.BySlug[cat.Parent]; parent != nil {
+		p.ParentTitle = parent.Title
+	}
+
+	return p
 }
 
 // legacyRedirects lists every project URL the old generator emitted under a
 // category that is not the canonical one now.
 func legacyRedirects(c *Catalog) []Redirect {
-	canonical := make(map[string]string, len(c.Projects))
+	byRepo := make(map[repoKey]*Project, len(c.Projects))
 	for _, p := range c.Projects {
-		canonical[p.Slug] = p.Path()
+		byRepo[newRepoKey(p.Host, p.Owner, p.Repo)] = p
 	}
 
 	froms := make(map[string]string)
@@ -496,12 +519,11 @@ func legacyRedirects(c *Catalog) []Redirect {
 			if !ok {
 				continue
 			}
-			ps := ProjectSlug(host, owner, repo)
-			to, ok := canonical[ps]
+			p, ok := byRepo[newRepoKey(host, owner, repo)]
 			if !ok {
 				continue
 			}
-			from := "/" + cat.Slug + "/" + ps + "/"
+			from, to := "/"+cat.Slug+"/"+p.Slug+"/", p.Path()
 			if from != to {
 				froms[from] = to
 			}

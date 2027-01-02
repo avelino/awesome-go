@@ -9,7 +9,7 @@ This document summarizes the project context and the conventions that language m
 - Key entry points:
   - `main.go`: reads `README.md`, builds category pages, and writes artifacts to `out/` using templates in `tmpl/`.
   - `pkg/markdown` and `pkg/slug`: helper packages used by the generator.
-  - `pkg/catalog`: parses the README into categories (h2/h3/h4, each with only its own links), canonical project URLs, legacy redirects, maintenance status and alternatives.
+  - `pkg/catalog`: parses the README into categories (h2/h3/h4, each with only its own links), canonical project URLs, legacy redirects, maintenance status and alternatives. Parsing fails when two distinct repositories produce the same project slug.
   - `pkg/gitlog`: reads `README.md` history to date new entries; returns nothing on shallow clones or without git.
   - `pkg/seo`: JSON-LD, `sitemap.xml` and `_redirects`. `pkg/geo`: `llms.txt`, `llms-full.txt`, `api/packages.json`, `api/categories.json` and `new/feed.xml`.
   - `netlify/functions/mcp.mts`: read-only MCP server at `/mcp` (Node built-ins only), deployed by `site-deploy.yaml` as a Netlify Function. Its tests live in `netlify/tests` (outside the deployed folder).
