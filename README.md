@@ -1930,6 +1930,7 @@ _Libraries that implement messaging systems._
 - [emitter](https://github.com/olebedev/emitter) - Emits events using Go way, with wildcard, predicates, cancellation possibilities and many other good wins.
 - [event](https://github.com/agoalofalife/event) - Implementation of the pattern observer.
 - [EventBus](https://github.com/asaskevich/EventBus) - The lightweight event bus with async compatibility.
+- [farazsms-go](https://github.com/ghaffari273/farazsms-go) - Go client for sending simple and pattern/OTP SMS messages via the Faraz SMS REST API.
 - [gaurun-client](https://github.com/osamingo/gaurun-client) - Gaurun Client written in Go.
 - [Glue](https://github.com/desertbit/glue) - Robust Go and Javascript Socket Library (Alternative to Socket.io).
 - [go-eventbus](https://github.com/stanipetrosyan/go-eventbus) - Simple Event Bus package for Go.
