@@ -2,7 +2,7 @@ module github.com/avelino/awesome-go
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/PuerkitoBio/goquery v1.13.0
@@ -18,8 +18,8 @@ require (
 	github.com/aymerick/douceur v0.2.0 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/otiai10/mint v1.6.3 // indirect
-	golang.org/x/net v0.62.0 // indirect
-	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )

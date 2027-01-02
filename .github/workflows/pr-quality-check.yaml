@@ -23,7 +23,7 @@ jobs:
   detect:
     name: Detect PR type
     runs-on: ubuntu-latest
-    container: golang:1.27.4
+    container: golang:1.27.5
     outputs:
       is_package_pr: ${{ steps.check.outputs.is_package_pr }}
     steps:
@@ -45,7 +45,7 @@ jobs:
     needs: detect
     if: needs.detect.outputs.is_package_pr == 'true'
     runs-on: ubuntu-latest
-    container: golang:1.27.4
+    container: golang:1.27.5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
