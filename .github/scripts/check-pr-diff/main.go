@@ -20,12 +20,13 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+
+	"github.com/avelino/awesome-go/.github/scripts/internal/prbody"
 )
 
 var (
-	reForgeLink = regexp.MustCompile(`(?i)forge\s+link[^:]*:\s*(https?://(?:github\.com|gitlab\.com|bitbucket\.org)/\S+)`)
-	reHeading   = regexp.MustCompile(`^#{2,3}\s+(.+)`)
-	reDescSep   = regexp.MustCompile(`^\s+-\s+(.+)$`)
+	reHeading = regexp.MustCompile(`^#{2,3}\s+(.+)`)
+	reDescSep = regexp.MustCompile(`^\s+-\s+(.+)$`)
 	// Raw HTML tags. The tag name must follow "<" or "</" immediately so a
 	// comparison ("a < b") is left alone. A colon after the name keeps
 	// autolinks such as "<https://example.com>" from matching.
@@ -64,14 +65,24 @@ type entry struct {
 
 func main() {
 	event := readEvent()
-	body := event.PullRequest.Body
-	forgeLink := captureMatch(body, reForgeLink)
+	links := prbody.Parse(event.PullRequest.Body)
 
 	var (
 		results  []string
 		warnings []string
 		hasFail  bool
 	)
+
+	// forgeLink stays empty unless the body declares exactly one repository.
+	var forgeLink string
+	switch {
+	case len(links.Forge) == 1:
+		forgeLink = links.Forge[0]
+	case len(links.Forge) > 1:
+		results = append(results, fmt.Sprintf("%s **Forge link**: %d different forge links in PR body", icon(false), len(links.Forge)))
+		results = append(results, fix("Keep a single forge link in your PR description.", "Leave only the `Forge link:` line of the project added or removed by this PR."))
+		hasFail = true
+	}
 
 	// 1. Check which files were changed
 	changedFiles := getChangedFiles()
@@ -216,14 +227,6 @@ func readEvent() prEvent {
 	}
 	_ = json.Unmarshal(data, &ev)
 	return ev
-}
-
-func captureMatch(s string, re *regexp.Regexp) string {
-	m := re.FindStringSubmatch(s)
-	if len(m) < 2 {
-		return ""
-	}
-	return strings.TrimSpace(m[1])
 }
 
 // --- Git helpers ---

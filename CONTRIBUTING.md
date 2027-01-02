@@ -76,7 +76,7 @@ When you open a PR, the following checks run automatically via CI. Fixing these 
 | **go.mod present** | `go.mod` exists at the repository root |
 | **SemVer release** | At least one tag matching `vX.Y.Z` exists |
 | **pkg.go.dev reachable** | The provided pkg.go.dev link loads |
-| **PR body links present** | Forge link and pkg.go.dev are provided |
+| **PR body links present** | A single forge link and pkg.go.dev are provided, outside HTML comments |
 | **Single item per PR** | Only one package added or removed per PR |
 | **Link consistency** | URL added to README matches the forge link in the PR body |
 | **Description format** | Entry ends with a period |

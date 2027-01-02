@@ -5,39 +5,41 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/avelino/awesome-go/.github/scripts/internal/prbody"
 )
 
-func TestCaptureMatchCoverageFromTemplate(t *testing.T) {
+func TestParseCoverageFromTemplate(t *testing.T) {
 	body := `- [ ] Coverage service link ([codecov](https://codecov.io/), [coveralls](https://coveralls.io/), etc.): <!-- https://app.codecov.io/gh/org/project -->`
 
-	got := captureMatch(body, reCoverage)
+	got := prbody.Parse(body).Coverage
 	want := ""
 	if got != want {
-		t.Fatalf("captureMatch() = %q, want %q", got, want)
+		t.Fatalf("Coverage = %q, want %q", got, want)
 	}
 }
 
-func TestCaptureMatchCoverageFromFilledTemplate(t *testing.T) {
+func TestParseCoverageFromFilledTemplate(t *testing.T) {
 	body := `- [x] Coverage service link ([codecov](https://codecov.io/), [coveralls](https://coveralls.io/), etc.): https://app.codecov.io/gh/org/project`
 
-	got := captureMatch(body, reCoverage)
+	got := prbody.Parse(body).Coverage
 	want := "https://app.codecov.io/gh/org/project"
 	if got != want {
-		t.Fatalf("captureMatch() = %q, want %q", got, want)
+		t.Fatalf("Coverage = %q, want %q", got, want)
 	}
 }
 
-func TestCaptureMatchCoverageFromPlainLabel(t *testing.T) {
+func TestParseCoverageFromPlainLabel(t *testing.T) {
 	body := "Coverage: https://coveralls.io/github/org/project"
 
-	got := captureMatch(body, reCoverage)
+	got := prbody.Parse(body).Coverage
 	want := "https://coveralls.io/github/org/project"
 	if got != want {
-		t.Fatalf("captureMatch() = %q, want %q", got, want)
+		t.Fatalf("Coverage = %q, want %q", got, want)
 	}
 }
 
-func TestCaptureMatchCoverageStripsTrailingChars(t *testing.T) {
+func TestParseCoverageStripsTrailingChars(t *testing.T) {
 	tests := []struct {
 		name string
 		body string
@@ -62,8 +64,8 @@ func TestCaptureMatchCoverageStripsTrailingChars(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := captureMatch(tt.body, reCoverage); got != tt.want {
-				t.Fatalf("captureMatch(%q) = %q, want %q", tt.body, got, tt.want)
+			if got := prbody.Parse(tt.body).Coverage; got != tt.want {
+				t.Fatalf("Parse(%q).Coverage = %q, want %q", tt.body, got, tt.want)
 			}
 		})
 	}
